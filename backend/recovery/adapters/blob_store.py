@@ -1,9 +1,9 @@
 """Content-addressed upload storage (contract v1.1).
 
 Every upload is cached locally under `<RS_VAR_DIR>/uploads/<sha256><ext>`. When Databricks is configured
-it is also mirrored to the Unity Catalog volume `/Volumes/<catalog>/<schema>/rs_uploads/` (created once
-with CREATE VOLUME IF NOT EXISTS), which is the durable copy for a Databricks App whose local disk is
-ephemeral. `storage_uri` always reports where the authoritative copy actually lives.
+it is also mirrored to the Unity Catalog volume `/Volumes/<catalog>/<schema>/rs_uploads/`.
+The Unity Catalog and Files APIs keep uploads available independently of the SQL warehouse.
+`storage_uri` always reports where the authoritative copy actually lives.
 """
 
 from __future__ import annotations
@@ -15,10 +15,8 @@ import re
 import tempfile
 import threading
 from pathlib import Path
-from typing import Optional
 
 from ..config import settings
-from .databricks_sql import databricks_sql
 
 log = logging.getLogger("recovery.blob_store")
 VOLUME_NAME = "rs_uploads"
@@ -26,9 +24,9 @@ VOLUME_NAME = "rs_uploads"
 
 class BlobStore:
     def __init__(self) -> None:
-        self._volume_ready: Optional[bool] = None
+        self._volume_ready = False
         self._lock = threading.Lock()
-        self.last_error: Optional[str] = None
+        self.last_error: str | None = None
 
     # ------------------------------------------------------------------ paths
     @property
@@ -68,7 +66,7 @@ class BlobStore:
                     tmp.unlink(missing_ok=True)
         return sha, path
 
-    def _client(self):  # noqa: ANN202
+    def _client(self):
         from databricks.sdk import WorkspaceClient
 
         if settings.databricks_token:
@@ -76,25 +74,33 @@ class BlobStore:
         return WorkspaceClient()  # Databricks App service principal (DATABRICKS_CLIENT_ID/SECRET)
 
     def ensure_volume(self) -> bool:
+        from databricks.sdk.errors import AlreadyExists, NotFound
+        from databricks.sdk.service.catalog import VolumeType
+
         with self._lock:
-            if self._volume_ready is not None:
-                return self._volume_ready
-            if not databricks_sql.configured:
-                self._volume_ready = False
+            if self._volume_ready:
+                return True
+            has_auth = settings.databricks_token or (settings.databricks_client_id and settings.databricks_client_secret)
+            if not (settings.databricks_enabled and settings.databricks_server_hostname and has_auth):
                 return False
             try:
-                rows = databricks_sql.query(f"SHOW VOLUMES IN {databricks_sql.fq_schema} LIKE '{VOLUME_NAME}'")
-                if not rows:
-                    databricks_sql.query(f"CREATE VOLUME IF NOT EXISTS {databricks_sql.fq_schema}.`{VOLUME_NAME}` "
-                                         "COMMENT 'Re-Source intake uploads (content-addressed by sha256)'")
+                volumes = self._client().volumes
+                catalog, schema = settings.databricks_catalog, settings.databricks_schema
+                try:
+                    volumes.read(f"{catalog}.{schema}.{VOLUME_NAME}")
+                except NotFound:
+                    try:
+                        volumes.create(catalog, schema, VOLUME_NAME, VolumeType.MANAGED,
+                                       comment="Re-Source intake uploads (content-addressed by sha256)")
+                    except AlreadyExists:
+                        pass  # Another worker created the same volume.
                 self._volume_ready = True
             except Exception as exc:  # noqa: BLE001
                 self.last_error = f"volume unavailable: {str(exc)[:200]}"
                 log.warning(self.last_error)
-                self._volume_ready = False
             return self._volume_ready
 
-    def mirror(self, sha: str, ext: str) -> Optional[str]:
+    def mirror(self, sha: str, ext: str) -> str | None:
         """Copy the local blob to the UC volume; returns the volume path or None."""
         if not self.ensure_volume():
             return None
@@ -108,7 +114,7 @@ class BlobStore:
             log.warning(self.last_error)
             return None
 
-    def read(self, sha: str, ext: str, volume_uri: Optional[str] = None) -> bytes:
+    def read(self, sha: str, ext: str, volume_uri: str | None = None) -> bytes:
         path = self.local_path(sha, ext)
         if path.exists():
             return path.read_bytes()

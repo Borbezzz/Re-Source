@@ -102,7 +102,7 @@ Implementation: [operational store](backend/recovery/adapters/store.py), [creden
 ### Unity Catalog Volumes: durable original documents
 
 - Stores uploads under `/Volumes/workspace/resource/rs_uploads/` using **SHA-256 content-addressed filenames**.
-- Uses the Databricks SDK Files API for upload/download and SQL to check or create the volume.
+- Uses the Databricks SDK Files API for upload/download and the Unity Catalog Volumes API to check or create the volume.
 - Treats local disk as a cache, retrieving originals from the volume after a serverless instance disappears.
 - Validates volume paths and retains document ownership at the application boundary.
 - Requires successful durable mirroring before acknowledging a serverless upload. The application currently limits uploads to **4 MB**.
