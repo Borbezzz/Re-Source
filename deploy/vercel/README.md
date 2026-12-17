@@ -1,71 +1,49 @@
-# Public Vercel deployment
+# Deploy Re::Source to Vercel
 
-Yixin authorized Vercel for **frontend and API**, replacing Databricks Apps hosting (D-019). Databricks remains the data platform. Do not delete or proxy the public browser through the existing private App.
+The `resource` project in the `borbez2s-projects` team connects to `Borbezzz/Re-Source`. Vercel Services builds the Vite frontend and the FastAPI backend from the repository root. The Python service also registers the private `resource-jobs` subscriber. See [`vercel.json`](../../vercel.json), [`pyproject.toml`](../../pyproject.toml) and [`queue_worker.py`](../../queue_worker.py).
 
-Verified target: Vercel account `borbez2`, team `borbez2s-projects` (`team_gDiuAkntLhXx0IvmLnFwyRZV`), project `resource` (`prj_mZXdvRTrUVXyVzoUs0lDvQyjlzrm`). CLI 65.16.0. Existing unrelated projects were not changed. Services is beta; both API and subscriber builds have been verified on this project.
+## Production storage and providers
 
-## Server configuration
+| Setting | Purpose |
+| --- | --- |
+| `DATABASE_URL_UNPOOLED` | Direct Postgres connection from the Neon integration. The app also accepts `POSTGRES_URL_NON_POOLING` or an explicit `RS_OPERATIONAL_DB_URL` override. Use a direct endpoint so queue advisory locks stay bound to the same database session. |
+| `BLOB_READ_WRITE_TOKEN` | Issued by the connected private Blob store. All access goes through the backend and application ownership checks. |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | Optional model-assisted extraction and search planning. |
+| `LINKUP_API_KEY` | Optional live supplier discovery. |
+| `COMPANIES_HOUSE_API_KEY` | Optional legal-entity checks in the recovery workflow. |
 
-Production variables are configured in Vercel project settings. Preview has no production credentials and is not a connected runtime. Never put these in `VITE_*`, client code, git, issue comments or screenshots. Do not copy local `.env` into a deployment.
+Keep credentials in project environment settings. Vercel enables the public demo and the queued job backend by default. The app disables Databricks, Delta projection and MLflow tracing by default under Vercel. An explicit legacy deployment can still opt in. The app requires Postgres on Vercel and rejects SQLite fallback there. Preview environments need their own database and Blob settings to exercise the full workflow independently.
 
-| Variable | Purpose |
-|---|---|
-| `DATABRICKS_HOST` | Existing workspace URL |
-| `DATABRICKS_TOKEN` | Existing user-authorized PAT, verified against workspace and Lakebase |
-| `PGHOST`, `PGUSER`, `PGDATABASE` | Existing `resource-ops` Lakebase connection; PGUSER must be the authorized database role |
-| `PGPORT`, `PGSSLMODE` | Optional; 5432 and require by default |
-| `RS_USE_LAKEBASE` | Set 1 explicitly; Vercel with PGHOST also selects it by default |
-| `RS_LAKEBASE_INSTANCE`, `RS_LAKEBASE_SCHEMA` | Defaults resource-ops, resource_ops |
-| `RS_WAREHOUSE_ID` | Existing SQL warehouse; derives HTTP path |
-| `OPENAI_API_KEY`, `OPENAI_MODEL` | Runtime model credentials; model defaults to gpt-5.4-mini |
-| `LINKUP_API_KEY`, `COMPANIES_HOUSE_API_KEY` | Live public research adapters |
-| `MLFLOW_TRACKING_URI`, `MLFLOW_EXPERIMENT_ID` | Optional approved tracing destination |
+The API stores uploaded originals by SHA-256 in the private store before acknowledging them. On a cache miss, it validates the downloaded bytes against the recorded hash. The hosted per-file upload limit is 4 MB. A browser cookie scopes anonymous projects and uploads. Keep it to reopen work in the same browser.
 
-The configured identity uses `DATABRICKS_HOST` + `DATABRICKS_TOKEN`; no new service principal is required for this demo. The parent verified workspace access and Lakebase credential generation for that identity. It needs Lakebase connection/schema/table access, warehouse use, UC catalog/schema/table permissions, and READ/WRITE VOLUME on `workspace.resource.rs_uploads`. Lakebase database passwords are minted and refreshed server-side using the Databricks SDK. An approved OAuth M2M identity (`DATABRICKS_CLIENT_ID`/`DATABRICKS_CLIENT_SECRET`) remains an optional alternative, not the current setup. Missing Lakebase fails startup rather than silently storing state in ephemeral SQLite.
+The queue carries persisted job IDs. Postgres stores job state, revisions, events and LangGraph checkpoints. A session advisory lock serializes repeated deliveries for a job. The subscriber runs up to three deliveries at once, retries up to five attempts and has a 300-second function budget. EventSource reconnects using its last event ID when the response window ends.
 
-Vercel defaults: `RS_PUBLIC_DEMO=1`, `RS_JOB_BACKEND=vercel`, `RS_PREWARM=0`, `RS_VAR_DIR=/tmp/resource`, `RS_SSE_MAX_SECONDS=50`. The job queue uses the deployment's Vercel OIDC credential, not a client key. Remote MLflow setup runs in queue workers with a three-second wait limit; it never gates HTTP cold starts. No cron/polling daemon is required. Local development uses threads/SQLite unless explicitly configured otherwise.
+## Verify and release
 
-## Build and deploy
-
-From the repository root:
+After installing Postgres and Blob for Production, deploy from the repository root:
 
 ```sh
-npx --yes vercel@65.16.0 deploy --scope borbez2s-projects --project resource --prod --skip-domain --yes --no-wait --json
-npx --yes vercel@65.16.0 inspect <deployment-url> --scope borbez2s-projects
+vercel deploy --scope borbez2s-projects --project resource --prod --skip-domain
+vercel inspect <deployment-url> --scope borbez2s-projects
 ```
 
-The first command stages production without assigning the normal production domains. After connected verification, promote that exact deployment with the CLI. Current project Vercel Authentication was disabled under the lead's explicit public-access requirement; anonymous requests must not rely on a bypass token.
+Check for both Python functions. Open a fresh browser and verify the home page, `/api/v1/health`, the sample ZIP workflow, an uploaded file read, queued supplier research and the RFQ. Check that a second browser cannot retrieve the first visitor's uploads or project. Promote the verified deployment and repeat the health check on the production URL:
 
-`vercel.json` builds `frontend/` with Vite and the root `pyproject.toml` with Python. The latter declares both `app:app` and `queue_worker`. Inspection must show **two Python functions**, including `_py_subscribers/queue__worker`. `.vercelignore` excludes all `.env*`, virtualenvs, caches, screenshots and local runtime files. The generated frontend has no server credentials.
+```sh
+vercel promote <deployment-url> --scope borbez2s-projects
+```
 
-## Runtime and limits
-
-- API writes, queue job payloads, event cursors and LangGraph checkpoints live in Lakebase. The queue carries only job IDs. A Postgres advisory lock plus completed-job record prevents concurrent duplicate execution. Generation/job intent writes share a transaction. A request retry repairs committed intents whose queue publication failed. A cold API instance never declares another active worker interrupted.
-- The private subscriber has three concurrent deliveries, five attempts and a 15-second retry delay. Each function has a 300-second budget. A terminated generation resumes its persisted graph checkpoint on redelivery. After exhausted attempts, inspect the queue and case state and replay deliberately; no claim of unlimited retries. External effects remain idempotent outbox operations.
-- SSE checks persisted events, not only process-local notifications. It ends after 50 seconds; EventSource reconnects with the last sequence ID. The browser's run/case filters suppress stale events.
-- Uploads are limited to 4 MB to fit the function request body. A serverless upload is acknowledged only after UC mirroring. `/tmp` caches may disappear safely. Larger assets need a direct durable-upload contract, not an increased in-code limit.
-- An opaque HttpOnly cookie scopes anonymous runs, uploads and manifests. No Databricks forwarded-user header is trusted. Draft review actors are explicitly unverified demo visitors. Clearing the cookie creates a new visitor; it is not a recoverable account.
-- Blueprint jobs return `provider_required` until an actual generation adapter exists. Uploaded material/dimensions/tolerances/certification comparisons remain manual-review unknowns. No geometry or simulated receipt provides engineering approval.
-
-## Verification status and release gate
-
-Local automated coverage: typed/idempotent commands, SSE replay and case isolation, source/mesh guards, intake extraction review/reload, supplier evidence, versioned draft approval invalidation, simulated receipts, mobile/reduced-motion, reversible scroll, D1→D2 disruption. Runtime regressions cover two anonymous visitors, replay/upload isolation, failed queue publication retry, duplicate completion, cross-instance persisted SSE and rejection of serverless SQLite.
-
-Public URL: https://resource-borbez2s-projects.vercel.app . Core flows were verified on **81b8661**; diagnostics update **bd74f63** (`resource-fuq3iezev-borbez2s-projects.vercel.app`) additionally verifies accurate live Lakebase/store/host/checkpointer reporting. Verified anonymously: actual engine-first 3D/scroll/reverse/mobile, JSON health/readiness with Lakebase/Postgres checkpoints/OpenAI, source upload/review/confirm/reload, supplied GLB activation, queued supplier research/comparison, versioned approval/edit/reapproval/simulated receipt, disruption reassessment, visitor isolation and native SSE reconnect. See [`docs/verification/frontend-vercel.md`](../../docs/verification/frontend-vercel.md) for exact coverage and timings.
-
-**Not yet exercised live:** forced worker termination/redelivery, an upload read after deliberately replacing the API instance, and forced cross-instance placement for SSE. Local regression coverage tests checkpoint restart and duplicate suppression. Preview remains unconfigured. Blueprint mesh generation and full uploaded engineering-field evaluation remain product gaps.
-
-Before promoting, use a fresh browser context (no cookies initially, no Vercel bypass) to load `/`, create an anonymous run, upload/review sources, select a part, watch real queue events/SSE reconnect, compare supplier evidence, approve/edit/reapprove a draft, simulate submission, and reload. A second fresh context must not read the first visitor's run/upload. Confirm that the first visitor's state survives a new API invocation and that queue consumers use Postgres checkpoints.
-
-Official references: [Services](https://vercel.com/docs/services), [service configuration](https://vercel.com/docs/services/config-reference), [FastAPI](https://vercel.com/docs/frameworks/backend/fastapi), [Python queue consumers](https://vercel.com/kb/guide/python-and-vercel-queues), [function limits](https://vercel.com/docs/functions/limitations).
-
-## Public browser test command
-
-After the parent chat reports variables ready and the verified deployment is rebuilt:
+With the deployed origin accessible to Playwright, the verification suite can use the real browser cookie and API:
 
 ```sh
 cd frontend
-RESOURCE_BASE_URL=https://<verified-deployment>.vercel.app RESOURCE_VERIFY_PUBLIC=1 npx playwright test --output=/tmp/resource-public-tests
+RESOURCE_BASE_URL=https://<verified-deployment>.vercel.app RESOURCE_VERIFY_PUBLIC=1 npx playwright test
 ```
 
-All setup calls use the tested origin and the browser context's cookie jar. There is no localhost API shortcut, saved login state or bypass header. Connected checks allow longer queue/provider latency than local fixture checks. Use distinct output directories for concurrent runs. The additional public tests exercise two visitor boundaries, upload persistence across reload, and native EventSource reconnect with Last-Event-ID after the 50-second response ends. These checks do not by themselves prove a queue worker survives forced termination; that remains a separate connected-runtime check.
+## Legacy Databricks data
+
+Connecting a new Postgres database and Blob store starts with empty operational state. Copying old visitor projects requires an authorized Lakebase export and its Unity Catalog upload files. Preserve visitor and project identifiers when restoring database rows, check the SHA-256 of each original before copying it into private Blob storage, and update the stored object references before switching traffic. The seed catalogue and prepared demo assets are in Git.
+
+Historical Databricks hosting, AI Functions and evidence are documented in the [hackathon README](https://github.com/Borbezzz/Re-Source/blob/cdb742a/README.md) and [submission verification](../../docs/submission/VERIFICATION.md).
+
+[Vercel Services](https://vercel.com/docs/services) · [Python queue consumers](https://vercel.com/kb/guide/python-and-vercel-queues) · [Private Blob](https://vercel.com/docs/vercel-blob/private-storage) · [Postgres integrations](https://vercel.com/docs/postgres)

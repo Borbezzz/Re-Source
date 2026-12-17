@@ -1,9 +1,8 @@
 """Content-addressed upload storage (contract v1.1).
 
-Every upload is cached locally under `<RS_VAR_DIR>/uploads/<sha256><ext>`. When Databricks is configured
-it is also mirrored to the Unity Catalog volume `/Volumes/<catalog>/<schema>/rs_uploads/`.
-The Unity Catalog and Files APIs keep uploads available independently of the SQL warehouse.
-`storage_uri` always reports where the authoritative copy actually lives.
+Uploads are cached locally under `<RS_VAR_DIR>/uploads/<sha256><ext>`.
+Vercel deployments persist originals in a private Blob store. The Unity Catalog
+adapter also supports reading legacy uploads and running the Databricks demo.
 """
 
 from __future__ import annotations
@@ -101,7 +100,22 @@ class BlobStore:
             return self._volume_ready
 
     def mirror(self, sha: str, ext: str) -> str | None:
-        """Copy the local blob to the UC volume; returns the volume path or None."""
+        if not settings.blob_enabled:
+            return self.mirror_volume(sha, ext)
+
+        from vercel.blob.sync import put_blob
+
+        pathname = f"uploads/{sha}{ext}"
+        try:
+            put_blob(pathname, self.local_path(sha, ext).read_bytes(),
+                     access="private", allow_overwrite=True, content_type="application/octet-stream")
+            return f"blob://{pathname}"
+        except Exception as exc:  # noqa: BLE001
+            self.last_error = f"Vercel Blob write failed ({type(exc).__name__})"
+            log.warning(self.last_error)
+            return None
+
+    def mirror_volume(self, sha: str, ext: str) -> str | None:
         if not self.ensure_volume():
             return None
         vpath = self.volume_path(sha, ext)
@@ -118,14 +132,19 @@ class BlobStore:
         path = self.local_path(sha, ext)
         if path.exists():
             return path.read_bytes()
-        if volume_uri and self.is_safe_volume_path(volume_uri):
-            resp = self._client().files.download(volume_uri)
-            data = resp.contents.read()
-            if self.sha256(data) != sha:
-                raise ValueError("volume copy hash mismatch")
-            self.put_local(data, ext)
-            return data
-        raise FileNotFoundError(f"blob {sha}{ext} not available")
+        pathname = f"uploads/{sha}{ext}"
+        if settings.blob_enabled and volume_uri == f"blob://{pathname}":
+            from vercel.blob.sync import get_blob
+
+            data = get_blob(pathname, access="private").body
+        elif volume_uri == self.volume_path(sha, ext) and self.is_safe_volume_path(volume_uri):
+            data = self._client().files.download(volume_uri).contents.read()
+        else:
+            raise FileNotFoundError(f"blob {sha}{ext} not available")
+        if self.sha256(data) != sha:
+            raise ValueError("durable copy hash mismatch")
+        self.put_local(data, ext)
+        return data
 
 
 blob_store = BlobStore()

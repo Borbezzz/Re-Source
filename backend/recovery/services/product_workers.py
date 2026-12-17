@@ -74,7 +74,8 @@ class ProductWorkers:
         data, _, _ = self.content(project_id, doc["document_id"])
         volume = doc.get("volume_uri")
         if databricks_sql.configured:
-            volume = volume or blob_store.mirror(doc["sha256"], doc["ext"])
+            if not volume or not blob_store.is_safe_volume_path(volume):
+                volume = blob_store.mirror_volume(doc["sha256"], doc["ext"])
             if volume and blob_store.is_safe_volume_path(volume):
                 try:
                     rows = databricks_sql.query(f"SELECT CAST(ai_parse_document(content) AS STRING) AS p FROM read_files('{volume}', format => 'binaryFile')")

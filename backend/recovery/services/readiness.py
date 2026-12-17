@@ -54,7 +54,7 @@ def _probe_store(services: Any) -> dict:
     if store is None:
         return {"ok": False, "detail": "operational store not initialised", "critical": True}
     store.list_runs()
-    backend = "sqlite (local file)" if store.is_sqlite else "postgres (Lakebase-compatible)"
+    backend = store.storage_kind
     return {"ok": True, "detail": backend, "critical": True,
             "note": "Authoritative for case revision, commands, selections, outbox, receipts (PRD §5.3)."}
 

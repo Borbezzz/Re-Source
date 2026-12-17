@@ -135,7 +135,7 @@ class SupplierQuotes:
         terms = extract_terms(pages)
         ext = ".pdf" if kind == "pdf" else ".txt"
         sha, _ = blob_store.put_local(data, ext)
-        volume = blob_store.mirror(sha, ext) if settings.serverless or databricks_sql.configured else None
+        volume = blob_store.mirror(sha, ext) if settings.serverless or settings.blob_enabled or databricks_sql.configured else None
         if settings.serverless and not volume:
             raise DomainError(503, "UPLOAD_STORAGE_UNAVAILABLE", "Quote storage is unavailable. Please retry.", retryable=True)
         with self.products._mutate(project_id) as current:

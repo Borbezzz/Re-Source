@@ -131,7 +131,7 @@ export interface ProductCapabilities {
   requirement_extraction: string;
   supplier_discovery: string;
   model_generation: "provider_required";
-  storage: "lakebase_postgres" | "local_sqlite";
+  storage: "postgres" | "lakebase_postgres" | "local_sqlite";
   execution: "durable_queue" | "local_worker";
 }
 export interface ProductProject {

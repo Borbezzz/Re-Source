@@ -54,7 +54,9 @@ test("local persistence and document parser provenance come from the current pro
   local.documents[0].extraction_method = "pdf_text";
   let p = workflowProviders(local, "fan");
   assert.equal(p.storage, "Local SQLite");
-  assert.match(p.parsing, /Not run/);
+  assert.equal(p.parsing, "Extracted text from PDF");
+  local.capabilities.storage = "postgres";
+  assert.equal(workflowProviders(local, "fan").storage, "Managed Postgres");
   local.documents[0].extraction_method = "databricks_ai_parse_document";
   p = workflowProviders(local, "fan");
   assert.equal(p.parsing, "Used on 1 document: parts.json");

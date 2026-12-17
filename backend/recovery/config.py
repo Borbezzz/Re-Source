@@ -34,13 +34,17 @@ class Settings:
     fixture_version: str = os.getenv("RS_FIXTURE_VERSION", "seed-v1")
     manifest_id: str = os.getenv("RS_MANIFEST", "engine-demo-001")
 
-    # Operational store (Lakebase Postgres when configured, local SQLite otherwise).
-    operational_db_url: str = os.getenv("RS_OPERATIONAL_DB_URL", "")
+    # Operational store (Postgres in production, local SQLite otherwise).
+    operational_db_url: str = os.getenv("RS_OPERATIONAL_DB_URL", "") or (
+        os.getenv("DATABASE_URL_UNPOOLED", "") or os.getenv("POSTGRES_URL_NON_POOLING", "")
+        if _bool("VERCEL") else ""
+    )
+    blob_enabled: bool = bool(os.getenv("BLOB_READ_WRITE_TOKEN"))
     # Lakebase: in a Databricks App the database resource injects PGHOST/PGUSER/PGDATABASE/PGPORT/PGSSLMODE.
     # Locally set RS_USE_LAKEBASE=1 (+ PGHOST/PGUSER) to use it with a token minted from your Databricks auth.
     lakebase_instance: str = os.getenv("RS_LAKEBASE_INSTANCE", "resource-ops")
     lakebase_schema: str = os.getenv("RS_LAKEBASE_SCHEMA", "resource_ops")
-    use_lakebase: bool = _bool("RS_USE_LAKEBASE", bool(os.getenv("PGHOST")) and bool(os.getenv("VERCEL") or os.getenv("DATABRICKS_APP_NAME") or os.getenv("DATABRICKS_APP_PORT")))
+    use_lakebase: bool = _bool("RS_USE_LAKEBASE", bool(os.getenv("PGHOST")) and bool(os.getenv("DATABRICKS_APP_NAME") or os.getenv("DATABRICKS_APP_PORT")))
 
     # Models (the app's own OpenAI key; never used for building the app).
     openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
@@ -59,14 +63,14 @@ class Settings:
     databricks_client_secret: str = os.getenv("DATABRICKS_CLIENT_SECRET", "")
     databricks_catalog: str = os.getenv("DATABRICKS_CATALOG", "workspace")
     databricks_schema: str = os.getenv("DATABRICKS_SCHEMA", "resource")
-    databricks_enabled: bool = _bool("RS_DATABRICKS_ENABLED", True)
+    databricks_enabled: bool = _bool("RS_DATABRICKS_ENABLED", not _bool("VERCEL"))
     extraction_backend: str = os.getenv("RS_EXTRACTION_BACKEND", "auto")  # auto|databricks|openai|fixture
-    projection_enabled: bool = _bool("RS_DELTA_PROJECTION", True)
+    projection_enabled: bool = _bool("RS_DELTA_PROJECTION", not _bool("VERCEL"))
 
     # MLflow
     mlflow_tracking_uri: str = os.getenv("MLFLOW_TRACKING_URI", "")
     mlflow_experiment_id: str = os.getenv("MLFLOW_EXPERIMENT_ID", "")
-    tracing_enabled: bool = _bool("RS_TRACING", True)
+    tracing_enabled: bool = _bool("RS_TRACING", not _bool("VERCEL"))
 
     # External discovery
     linkup_api_key: str = os.getenv("LINKUP_API_KEY", "")
@@ -96,7 +100,12 @@ class Settings:
     @property
     def db_url(self) -> str:
         if self.operational_db_url:
-            return self.operational_db_url
+            from sqlalchemy.engine import make_url
+
+            url = make_url(self.operational_db_url)
+            if url.drivername in {"postgres", "postgresql"}:
+                url = url.set(drivername="postgresql+psycopg")
+            return url.render_as_string(hide_password=False)
         if self.use_lakebase and os.getenv("PGHOST"):
             user = os.getenv("PGUSER", "")
             from urllib.parse import quote

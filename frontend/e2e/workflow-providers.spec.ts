@@ -22,12 +22,18 @@ test("workflow names provider features without claiming demo calls ran", async (
   const project = await (await response).json();
   await expect(page.locator(".rs-fulfil")).toHaveCSS("opacity", "1");
   expect(project.research[0].providers_used).toEqual(["prepared_demo"]);
-  const storage = project.capabilities.storage === "lakebase_postgres" ? "Databricks Lakebase · Postgres" : "Local SQLite";
+  const storage = {
+    lakebase_postgres: "Databricks Lakebase · Postgres",
+    postgres: "Managed Postgres",
+    local_sqlite: "Local SQLite",
+  }[project.capabilities.storage as string];
+  const claimsTitle = project.capabilities.document_parsing === "databricks_configured"
+    ? "Databricks · ai_extract" : "Supplier claims";
   const output = page.getByRole("region", { name: "Stage output" });
   for (const [id, title, detail] of [
     ["trigger", project.capabilities.storage === "lakebase_postgres" ? "Lakebase · Save case" : "Save sourcing case", storage],
     ["discover", "Linkup · Web Search", "Supplier catalogue offers for this part"],
-    ["extract", "Databricks · ai_extract", "Prepared demo claims; ai_extract was not called"],
+    ["extract", claimsTitle, "Catalogue supplier claims for this part"],
     ["rank", "Rank shortlist", "Re::Source weighted scoring"],
     ["approve", "Approve RFQ", storage],
   ]) {
@@ -38,7 +44,10 @@ test("workflow names provider features without claiming demo calls ran", async (
       await expect(output.locator(".fl-insp-status")).toHaveText("Skipped");
       await expect(page.locator(`[data-step="${id}"] > button`)).toHaveAttribute("data-status", "skipped");
     }
-    if (id === "trigger") await expect(output).toContainText("Databricks ai_parse_document");
+    if (id === "trigger") await expect(output).toContainText(
+      project.capabilities.document_parsing === "databricks_configured"
+        ? "Databricks ai_parse_document" : "Text and PDF extraction",
+    );
     if (id === "extract") {
       await expect(output.locator(".fl-out-body")).toHaveCSS("opacity", "1");
       await page.screenshot({ path: info.outputPath("databricks-workflow.png") });
@@ -46,8 +55,8 @@ test("workflow names provider features without claiming demo calls ran", async (
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('[data-step="extract"] > button').click();
-  const inspector = page.getByRole("complementary", { name: "Databricks · ai_extract details" });
-  await expect(inspector).toContainText("Prepared demo claims; ai_extract was not called");
+  const inspector = page.getByRole("complementary", { name: claimsTitle + " details" });
+  await expect(inspector).toContainText("Catalogue supplier claims for this part");
   await expect(inspector).toHaveCSS("opacity", "1");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const titleBox = await page.locator(".fl-bar-title").boundingBox();
@@ -70,6 +79,6 @@ test("a failed demo request remains an error without blaming a skipped provider"
   await expect(page.locator(".fl-run")).toHaveText("Error");
   const output = page.getByRole("region", { name: "Stage output" });
   await expect(output).toContainText("Offer store unavailable");
-  await expect(output).toContainText("Linkup was not called");
+  await expect(output).toContainText("Supplier catalogue offers for this part");
   await expect(output.locator(".fl-insp-status")).toHaveText("Skipped");
 });

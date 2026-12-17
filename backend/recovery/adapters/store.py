@@ -1,7 +1,7 @@
 """Operational store (PRD §5.3): authoritative for mutable case revision, commands/idempotency,
 selections, document version pointers, outbox, events and simulated receipts.
 
-Backed by Lakebase Postgres when RS_OPERATIONAL_DB_URL is set (native writable tables), otherwise a
+Backed by managed Postgres in production, otherwise a
 local SQLite file with serialised write transactions (BEGIN IMMEDIATE) for development and tests.
 Every multi-row command runs inside `tx()`; conditional publication uses compare-and-swap on the
 case row (`lock_case`).
@@ -17,7 +17,7 @@ from decimal import Decimal
 from typing import Any, Iterator, Optional
 
 from sqlalchemy import (
-    Column, Integer, MetaData, Table, Text, UniqueConstraint, and_, create_engine, event, func, insert, select, update,
+    Column, Integer, MetaData, Table, Text, UniqueConstraint, and_, create_engine, event, func, insert, select, text, update,
 )
 from sqlalchemy.engine import Connection, Engine
 
@@ -161,6 +161,12 @@ class OperationalStore:
     def __init__(self, url: str):
         self.url = url
         self.is_sqlite = url.startswith("sqlite")
+        from ..config import settings
+
+        self.storage_kind = (
+            "local_sqlite" if self.is_sqlite else
+            "lakebase_postgres" if settings.use_lakebase else "postgres"
+        )
         kwargs: dict[str, Any] = {"future": True}
         if self.is_sqlite:
             kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
@@ -172,9 +178,7 @@ class OperationalStore:
         self.engine: Engine = create_engine(url, **kwargs)
         self.pg_schema: Optional[str] = None
         if not self.is_sqlite:
-            from ..config import settings as _settings
-
-            self.pg_schema = _settings.lakebase_schema
+            self.pg_schema = settings.lakebase_schema
             if "@" in url and ":" not in url.split("://", 1)[1].split("@", 1)[0]:  # no static password → Lakebase OAuth token
                 from .lakebase import token_provider
 
@@ -186,10 +190,12 @@ class OperationalStore:
 
             @event.listens_for(self.engine, "connect")
             def _search_path(dbapi_conn, _):  # noqa: ANN001
-                cur = dbapi_conn.cursor()
-                cur.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
-                cur.execute(f'SET search_path TO "{schema}"')
-                cur.close()
+                from psycopg import sql
+
+                with dbapi_conn.cursor() as cur:
+                    cur.execute("SELECT pg_advisory_xact_lock(hashtextextended('resource:schema', 0))")
+                    cur.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
+                    cur.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(schema)))
                 dbapi_conn.commit()
         if self.is_sqlite:
             @event.listens_for(self.engine, "connect")
@@ -204,21 +210,26 @@ class OperationalStore:
             def _begin(conn):  # noqa: ANN001
                 conn.exec_driver_sql("BEGIN IMMEDIATE")
         self._local = threading.local()
-        metadata.create_all(self.engine)
-        if not self.is_sqlite:
-            self._migrate_postgres()
-
-    def _migrate_postgres(self) -> None:
-        """Idempotent schema migration: earlier deployments created bounded VARCHAR columns; widen them to TEXT."""
-        from sqlalchemy import text as sql_text
-
         with self.engine.begin() as conn:
-            rows = conn.execute(sql_text(
-                "SELECT table_name, column_name FROM information_schema.columns "
-                "WHERE table_schema = current_schema() AND data_type = 'character varying'")).all()
-            for table, column in rows:
-                if table in metadata.tables:
-                    conn.execute(sql_text(f'ALTER TABLE "{table}" ALTER COLUMN "{column}" TYPE TEXT'))
+            if not self.is_sqlite:
+                conn.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('resource:tables', 0))"))
+            metadata.create_all(conn)
+            if not self.is_sqlite:
+                self._migrate_postgres(conn)
+
+    def _migrate_postgres(self, conn: Connection) -> None:
+        """Widen the bounded VARCHAR columns used by earlier deployments."""
+        from psycopg import sql
+
+        rows = conn.execute(text(
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND data_type = 'character varying'")).all()
+        for table, column in rows:
+            if table in metadata.tables:
+                statement = sql.SQL("ALTER TABLE {} ALTER COLUMN {} TYPE TEXT").format(
+                    sql.Identifier(table), sql.Identifier(column)
+                )
+                conn.exec_driver_sql(statement.as_string())
 
     # ------------------------------------------------------------------ transactions
     @contextmanager

@@ -2972,7 +2972,7 @@ export interface components {
              * Storage
              * @enum {string}
              */
-            storage: "lakebase_postgres" | "local_sqlite";
+            storage: "postgres" | "lakebase_postgres" | "local_sqlite";
             /** Supplier Discovery */
             supplier_discovery: string;
         };

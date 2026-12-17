@@ -53,7 +53,7 @@ class ProductService(ProductAgent, ProductWorkers):
             "requirement_extraction": "openai_configured" if self.s.model.available else "structured_documents_only",
             "supplier_discovery": "linkup_configured" if linkup.available else "sample_offers_only",
             "model_generation": "provider_required",
-            "storage": "local_sqlite" if self.s.store.is_sqlite else "lakebase_postgres",
+            "storage": self.s.store.storage_kind,
             "execution": "durable_queue" if settings.job_backend == "vercel" else "local_worker",
         }
 
@@ -238,7 +238,7 @@ class ProductService(ProductAgent, ProductWorkers):
             except (GLTFError, ValueError, TypeError, KeyError) as exc:
                 raise invalid("The uploaded model could not be read as a segmented GLB.") from exc
         sha, _ = blob_store.put_local(data, ext)
-        volume_uri = blob_store.mirror(sha, ext) if settings.serverless or databricks_sql.configured else None
+        volume_uri = blob_store.mirror(sha, ext) if settings.serverless or settings.blob_enabled or databricks_sql.configured else None
         if settings.serverless and not volume_uri:
             raise DomainError(503, "UPLOAD_STORAGE_UNAVAILABLE", "Durable upload storage is unavailable. Retry when Databricks storage is connected.", retryable=True)
         with self._mutate(project_id) as p:

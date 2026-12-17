@@ -12,6 +12,7 @@ export function workflowProviders(project?: ProviderProject | null, partId?: str
   const extracting = !demo && research?.status === "running" && research.stage === "databricks";
   const storage = project?.capabilities.storage === "lakebase_postgres"
     ? "Databricks Lakebase · Postgres"
+    : project?.capabilities.storage === "postgres" ? "Managed Postgres"
     : project?.capabilities.storage === "local_sqlite" ? "Local SQLite" : "Storage not reported";
   const parsed = project?.documents.filter((d) => d.extraction_method === "databricks_ai_parse_document") ?? [];
   const prepared = project?.documents.some((d) => d.extraction_method === "prepared_demo");
@@ -21,7 +22,8 @@ export function workflowProviders(project?: ProviderProject | null, partId?: str
     parsing: parsed.length
       ? `Used on ${parsed.length} document${parsed.length === 1 ? "" : "s"}: ${parsed.map((d) => d.name).join(", ")}`
       : prepared ? "Not run · prepared package already contains the parts and model"
-        : "Not run · no document records this extraction method",
+        : project?.documents.some((d) => d.extraction_method === "pdf_text") ? "Extracted text from PDF"
+        : "No parser run recorded",
     linkupUsed: !demo && used.has("linkup"),
     searchStatus: demo ? "skipped" as const : used.has("linkup") ? "done" as const
       : research?.status === "failed" ? "error" as const : searching ? "running" as const
