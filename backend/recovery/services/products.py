@@ -240,7 +240,7 @@ class ProductService(ProductAgent, ProductWorkers):
         sha, _ = blob_store.put_local(data, ext)
         volume_uri = blob_store.mirror(sha, ext) if settings.serverless or settings.blob_enabled or databricks_sql.configured else None
         if settings.serverless and not volume_uri:
-            raise DomainError(503, "UPLOAD_STORAGE_UNAVAILABLE", "Durable upload storage is unavailable. Retry when Databricks storage is connected.", retryable=True)
+            raise DomainError(503, "UPLOAD_STORAGE_UNAVAILABLE", "Durable upload storage is unavailable. Try again later.", retryable=True)
         with self._mutate(project_id) as p:
             if any(d.get("sha256") == sha and d["kind"] == kind for d in p["_documents"].values()):
                 return self._public(p)
