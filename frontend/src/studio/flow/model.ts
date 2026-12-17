@@ -105,6 +105,8 @@ export function buildGraph(s: FlowSnapshot): { nodes: FlowNode[]; edges: FlowEdg
   const inFulfil = after(s.stage, "fulfil", "return");
   const part = s.part;
   const provider = workflowProviders(s.project, s.partId);
+  const databricksClaims = s.project?.capabilities.document_parsing === "databricks_configured"
+    || provider.research?.providers_used.includes("databricks_ai_extract");
 
   // ---- 0 · trigger ----
   nodes.push({
@@ -121,7 +123,7 @@ export function buildGraph(s: FlowSnapshot): { nodes: FlowNode[]; edges: FlowEdg
       { k: "Case store", v: provider.storage },
       { k: "Saved", v: "Confirmed parts, supplier results, selections and approval history" },
       { k: "Job runner", v: provider.execution },
-      { k: "Document AI", v: "Databricks ai_parse_document · document text and layout extraction" },
+      { k: "Document AI", v: s.project?.capabilities.document_parsing === "databricks_configured" ? "Databricks ai_parse_document" : "Text and PDF extraction" },
       { k: "This intake", v: provider.parsing },
       ...(part ? [
           { k: "Part", v: part.name },
@@ -162,10 +164,10 @@ export function buildGraph(s: FlowSnapshot): { nodes: FlowNode[]; edges: FlowEdg
 
   nodes.push({
     id: "extract", kind: "action", x: COL * 2, y: 0,
-    title: "Databricks · ai_extract", icon: "evidence",
+    title: databricksClaims ? "Databricks · ai_extract" : "Supplier claims", icon: "evidence",
     status: provider.extractStatus, sub: provider.extractSummary,
     detail: [
-      { k: "Feature", v: "Databricks AI Functions · ai_extract on a SQL warehouse" },
+      { k: "Feature", v: databricksClaims ? "Databricks AI Functions · ai_extract on a SQL warehouse" : "Supplier source snippets and catalogue evidence" },
       { k: "This run", v: provider.demo ? "Catalogue supplier claims for this part" : provider.extractSummary },
       { k: "Input", v: "Cited supplier snippets returned by Linkup" },
       { k: "Fields", v: "Supplier name, country, materials and certification claims" },
@@ -459,7 +461,7 @@ export function buildGraph(s: FlowSnapshot): { nodes: FlowNode[]; edges: FlowEdg
 export const STEPS: { id: string; label: string }[] = [
   { id: "trigger", label: "Save case" },
   { id: "discover", label: "Linkup Search" },
-  { id: "extract", label: "Databricks ai_extract" },
+  { id: "extract", label: "Claims" },
   { id: "qualify", label: "Re::Source checks" },
   { id: "router", label: "Classify" },
   { id: "rank", label: "Rank" },

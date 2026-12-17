@@ -155,22 +155,22 @@ class IntakeService:
             existing = self._kv(f"intake:upload:{existing_id}")
             if existing:
                 return {**existing, "duplicate_of": existing_id}
-        if settings.serverless:
-            # Never acknowledge an upload that exists only on an ephemeral worker disk.
+        vpath = None
+        if settings.serverless or settings.blob_enabled:
             vpath = blob_store.mirror(sha, ext)
-            if not vpath:
+            if settings.serverless and not vpath:
                 raise DomainError(503, "UPLOAD_STORAGE_UNAVAILABLE", "Durable document storage is unavailable; retry later.")
         upload_id = f"upl-{uuid.uuid4().hex[:12]}"
         rec = {"upload_id": upload_id, "sha256": sha, "kind": kind, "filename": os.path.basename(filename)[:200], "media_type": MEDIA_TYPES[ext],
                "size_bytes": len(data), "engine_id": engine_id, "component_id": component_id, "storage_uri": f"local://uploads/{sha}{ext}",
                "mirrors": [], "status": "received", "duplicate_of": None, "created_at": _now(), "data_origin": "provided_document", "ext": ext}
-        if settings.serverless:
+        if vpath:
             rec.update(storage_uri=vpath, status="mirrored")
         self._put(f"intake:upload:{upload_id}", rec)
         self._put(dedup_key, upload_id)
         self._emit("intake.uploaded", f"Upload received: {rec['filename']} ({kind}, {len(data):,} bytes)",
                    {"upload_id": upload_id, "kind": kind, "sha256": sha, "component_id": component_id})
-        if databricks_sql.configured and not settings.serverless:
+        if databricks_sql.configured and not (settings.serverless or settings.blob_enabled):
             from ..runtime.context import job_run_id
             ctx = copy_context()
             ctx.run(job_run_id.set, self._run_id())

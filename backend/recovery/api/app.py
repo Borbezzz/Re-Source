@@ -156,7 +156,7 @@ async def readiness(refresh: bool = False, detail: bool = False) -> dict:
         matrix = {"status": "degraded", "capabilities": {"readiness_module": {"ok": False, "detail": str(exc)[:200]}}}
     matrix.setdefault("capabilities", {})
     matrix["capabilities"].update({
-        "operational_store": {"ok": True, "detail": "Lakebase Postgres" if not s.store.is_sqlite else "local SQLite (Lakebase not provisioned)"},
+        "operational_store": {"ok": True, "detail": s.store.storage_kind},
         "checkpointer": {"ok": True, "detail": s.checkpointer_kind},
         "tracing": tracing_state(),
         "model": {"ok": s.model.available, "model": s.model.model, "usage": s.model.usage, "last_error": s.model.last_error},

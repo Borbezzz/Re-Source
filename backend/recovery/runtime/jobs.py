@@ -1,4 +1,4 @@
-"""Durable Vercel queue deliveries. Messages carry IDs; payload/state stay in Lakebase.
+"""Durable Vercel queue deliveries. Messages carry IDs; payload/state stay in Postgres.
 
 A session advisory lock prevents concurrent duplicate execution. A killed worker
 releases the lock; queue redelivery resumes the graph from its Postgres checkpoint.

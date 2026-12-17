@@ -163,7 +163,7 @@ class ProductCapabilities(ProductContract):
     requirement_extraction: str
     supplier_discovery: str
     model_generation: Literal["provider_required"] = "provider_required"
-    storage: Literal["lakebase_postgres", "local_sqlite"]
+    storage: Literal["postgres", "lakebase_postgres", "local_sqlite"]
     execution: Literal["durable_queue", "local_worker"]
 
 

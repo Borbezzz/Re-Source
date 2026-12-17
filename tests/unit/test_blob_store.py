@@ -32,3 +32,35 @@ def test_upload_uses_unity_catalog_without_a_sql_warehouse(monkeypatch, tmp_path
     client.volumes.read.side_effect = NotFound("missing volume")
     assert another_store.ensure_volume()
     assert client.volumes.create.call_args.args == (catalog, schema, "rs_uploads", VolumeType.MANAGED)
+
+
+def test_private_blob_can_be_read_with_an_empty_cache(monkeypatch, tmp_path):
+    import pytest
+    from vercel.blob import sync
+
+    settings = replace(blob_store.settings, var_dir=tmp_path, blob_enabled=True)
+    monkeypatch.setattr(blob_store, "settings", settings)
+    store = blob_store.BlobStore()
+    data = b"private specification"
+    sha, cache = store.put_local(data, ".txt")
+    pathname = f"uploads/{sha}.txt"
+    put = Mock()
+    get = Mock(return_value=Mock(body=data))
+    monkeypatch.setattr(sync, "put_blob", put)
+    monkeypatch.setattr(sync, "get_blob", get)
+
+    uri = store.mirror(sha, ".txt")
+    assert uri == f"blob://{pathname}"
+    put.assert_called_once_with(pathname, data, access="private", allow_overwrite=True,
+                                content_type="application/octet-stream")
+
+    cache.unlink()
+    assert blob_store.BlobStore().read(sha, ".txt", uri) == data
+    get.assert_called_once_with(pathname, access="private")
+    assert cache.read_bytes() == data
+
+    cache.unlink()
+    get.return_value.body = b"wrong bytes"
+    with pytest.raises(ValueError, match="hash mismatch"):
+        store.read(sha, ".txt", uri)
+    assert not cache.exists()

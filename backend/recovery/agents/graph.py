@@ -7,6 +7,7 @@ graph with `affected_candidate_ids` set so unaffected candidates reuse prior res
 from __future__ import annotations
 
 import sqlite3
+import time
 from typing import Annotated, Any, Optional, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -90,36 +91,47 @@ def build_graph(services: Any, checkpointer: Any = None):  # noqa: ANN201
 
 
 def make_checkpointer() -> tuple[Any, str]:
-    """One graph-checkpoint authority. SQLite file locally; Postgres (Lakebase) when configured."""
+    """One graph-checkpoint authority. SQLite file locally; Postgres when configured."""
     if settings.db_url.startswith("postgresql"):
         from langgraph.checkpoint.postgres import PostgresSaver
         from psycopg import sql
+        from psycopg.conninfo import conninfo_to_dict
         from psycopg.rows import dict_row
         from psycopg_pool import ConnectionPool
         from sqlalchemy.engine import make_url
         from ..adapters.lakebase import token_provider
 
         url = make_url(settings.db_url)
+        conninfo = conninfo_to_dict(url.set(drivername="postgresql").render_as_string(hide_password=False))
+
         def connection_kwargs():
-            return {"host": url.host, "port": url.port or 5432, "user": url.username,
-                    "dbname": url.database, "password": url.password or token_provider(),
-                    "sslmode": url.query.get("sslmode", "require"), "autocommit": True,
-                    "prepare_threshold": 0, "row_factory": dict_row}
+            return {**conninfo, "password": url.password or token_provider(),
+                    "autocommit": True, "prepare_threshold": 0, "row_factory": dict_row}
+
         def configure(conn):
-            conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(settings.lakebase_schema)))
+            # The operational store creates this schema before opening checkpoint connections.
             conn.execute(sql.SQL("SET search_path TO {}").format(sql.Identifier(settings.lakebase_schema)))
         pool = ConnectionPool(kwargs=connection_kwargs, configure=configure, min_size=0, max_size=4,
                               max_lifetime=1800, timeout=30, open=True)
-        saver = PostgresSaver(pool)
-        # Multiple cold HTTP/queue instances may initialise simultaneously.
-        # Serialise checkpoint DDL/migration records, not normal graph writes.
-        with pool.connection() as setup_conn:
-            setup_conn.execute("SELECT pg_advisory_lock(hashtextextended('resource:checkpoint-schema', 0))")
-            try:
-                saver.setup()
-            finally:
-                setup_conn.execute("SELECT pg_advisory_unlock(hashtextextended('resource:checkpoint-schema', 0))")
-        return saver, "postgres"
+        # Index migrations use CREATE INDEX CONCURRENTLY. An init session
+        # blocked inside pg_advisory_lock would keep a snapshot open.
+        try:
+            with pool.connection() as setup_conn:
+                deadline = time.monotonic() + 30
+                while not setup_conn.execute(
+                    "SELECT pg_try_advisory_lock(hashtextextended('resource:checkpoint-schema', 0)) AS locked"
+                ).fetchone()["locked"]:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("Timed out waiting for checkpoint migrations")
+                    time.sleep(0.2)
+                try:
+                    PostgresSaver(setup_conn).setup()
+                finally:
+                    setup_conn.execute("SELECT pg_advisory_unlock(hashtextextended('resource:checkpoint-schema', 0))")
+        except Exception:
+            pool.close()
+            raise
+        return PostgresSaver(pool), "postgres"
     from langgraph.checkpoint.sqlite import SqliteSaver
 
     conn = sqlite3.connect(str(settings.checkpoint_path), check_same_thread=False)

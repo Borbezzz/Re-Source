@@ -5028,6 +5028,7 @@
         },
         "storage": {
           "enum": [
+            "postgres",
             "lakebase_postgres",
             "local_sqlite"
           ],
