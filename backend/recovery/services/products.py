@@ -51,7 +51,7 @@ class ProductService(ProductAgent, ProductWorkers):
         return {
             "document_parsing": "databricks_configured" if databricks_sql.configured else "text_and_pdf_only",
             "requirement_extraction": "openai_configured" if self.s.model.available else "structured_documents_only",
-            "supplier_discovery": "linkup_configured" if linkup.available else "sample_offers_only",
+            "supplier_discovery": "linkup_configured" if linkup.available else "manual_sources",
             "model_generation": "provider_required",
             "storage": self.s.store.storage_kind,
             "execution": "durable_queue" if settings.job_backend == "vercel" else "local_worker",
@@ -282,12 +282,18 @@ class ProductService(ProductAgent, ProductWorkers):
     @staticmethod
     def _validate_sources(project: dict, parts: list[dict]) -> None:
         normalise = lambda value: " ".join(value.split()).casefold()
+        # A large assembly can cite the same requirements file hundreds of times.
+        documents = {}
         for part in parts:
             for req in part["requirements"]:
                 source = req.get("source")
                 if source:
-                    doc = project["_documents"].get(source["document_id"])
-                    if not doc or doc["kind"] == "model" or normalise(source["quote"]) not in normalise(doc.get("text", "")):
+                    doc_id = source["document_id"]
+                    if doc_id not in documents:
+                        doc = project["_documents"].get(doc_id)
+                        if doc and doc["kind"] != "model":
+                            documents[doc_id] = normalise(doc.get("text", ""))
+                    if doc_id not in documents or normalise(source["quote"]) not in documents[doc_id]:
                         raise invalid("A requirement citation must quote an uploaded or demo specification.")
                     if not literal_mention(requirement_value(req), source["quote"]):
                         raise invalid("A requirement value must appear in its source quote; clear the citation when entering a new value.")

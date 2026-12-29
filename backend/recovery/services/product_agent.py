@@ -244,8 +244,9 @@ class ProductAgent:
                           "candidate_id": candidate["candidate_id"], "data_origin": candidate["data_origin"], "requirements": copy.deepcopy(part["requirements"]),
                           "evidence_gaps": gaps, "rfq_text": body})
         return {"package_id": "agent-rfq-" + _business_id(agent["run_id"], str(p["input_version"])), "status": "draft", "input_version": p["input_version"],
-                "items": items, "created_at": st.now_iso(), "approval_scope": "simulation_only",
-                "notice": "Agent-prepared nonbinding RFQs. Demo mailbox activity is simulated. No order or payment is authorized."}
+                "items": items, "created_at": st.now_iso(), "approval_scope": "simulation_only" if agent["mode"] == "demo" else "draft_review",
+                "notice": ("Agent-prepared nonbinding RFQs. Demo mailbox activity is simulated. No order or payment is authorized."
+                           if agent["mode"] == "demo" else "Draft RFQs only. No supplier has been contacted and no order has been placed.")}
 
     def _simulate_agent_mailbox(self, p: dict, candidates: dict) -> None:
         """Only an in-app, persisted simulation; no provider/network/SMTP call exists."""

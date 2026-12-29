@@ -27,10 +27,10 @@ class LinkupClient:
     def available(self) -> bool:
         return settings.linkup_enabled and bool(settings.linkup_api_key)
 
-    def search(self, query: str, *, depth: str = "standard", max_results: int = 5, timeout: float = 25.0) -> dict[str, Any]:
+    def search(self, query: str, *, depth: str = "standard", max_results: int = 5, timeout: float = 25.0, fresh: bool = False) -> dict[str, Any]:
         if not self.available:
             return {"ok": False, "results": [], "detail": "Linkup not configured"}
-        if query in self._cache:
+        if not fresh and query in self._cache:
             return {**self._cache[query], "cached": True}
         started = time.time()
         try:
@@ -44,7 +44,8 @@ class LinkupClient:
             self.stats["last_latency_ms"] = int((time.time() - started) * 1000)
             out = {"ok": True, "results": results, "query": query, "retrieved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                    "latency_ms": self.stats["last_latency_ms"], "provider": "linkup"}
-            self._cache[query] = out
+            if not fresh:
+                self._cache[query] = out
             return out
         except Exception as exc:  # noqa: BLE001
             self.stats["failures"] += 1
