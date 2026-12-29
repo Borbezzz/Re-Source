@@ -22,26 +22,26 @@
 
 ## Source a turbofan blade
 
-A fan blade needs replacing. You have the assembly, the part revision and a date the replacement needs to be on site. Use the prepared Mechanica package to follow the job from the 3D scene to a draft RFQ.
+The [Mechanica ZIP](blueprint%20input/mechanica-input-package.zip) includes the model, parts list and requirements for a practice job. You can also start with your own package. The screenshots use a buyer-entered example supplier so you can follow the steps without a search key.
 
-1. **Open the assembly.** Download the [sample ZIP](blueprint%20input/mechanica-input-package.zip). In Re::Source, choose **Add design package**, select the ZIP and choose **Confirm and open assembly**.
-2. **Select the exact part.** Expand **Fan blades** and select **Fan blade 03**. Choose **Change supplier**, check the quantity and delivery date, then choose **Find suppliers**.
-3. **Compare the evidence.** Open **Compare shortlist**. Expand **Evidence and qualification** on a candidate to see which checks passed and what needs a supplier response.
-4. **Review the enquiry.** Choose **Select supplier**. Check the recipient, part, delivery details and requested documents. The demo uses sample offers, replies and receipts. It runs without sending real email or placing orders.
+1. Open the ZIP with **Choose files**. Review the parts and documents before selecting **Confirm and open assembly**. The browser reads the 3D model locally and saves the manifest and requirements to the project.
+2. Expand **Fan blades**, select **Fan blade 03** and choose **Change supplier**. Enter the quantity you need, the deadline, the delivery site and the buyer’s contact details.
+3. Choose **Add a supplier** and enter a supplier name and source URL. If Linkup is configured, **Find suppliers** can also search the web. Open each source to see whether it covers the part and revision. Confirm price, availability and compliance directly with the supplier.
+4. Choose **Select supplier** to prepare a request for quotation (RFQ). Check the part, delivery details and evidence requests. **Record review** saves your decision. Download the draft or open it in your email app and enter a verified address yourself. Re::Source never sends the email or places an order.
 
-| Compare the shortlist | Review the draft RFQ |
+| Check the supplier | Review the RFQ |
 | --- | --- |
-| ![Supplier recommendations next to the sourcing agent's decision timeline](docs/images/resource-shortlist.jpg) | ![Draft enquiry for the selected blade with the buyer approval step waiting](docs/images/resource-rfq.jpg) |
-| Check delivery fit and evidence for each site. | Review the exact package before approval. |
+| ![Buyer-entered supplier marked unverified, with a link to the source](docs/images/resource-shortlist.jpg) | ![Draft enquiry for three blades beside the review and download controls](docs/images/resource-rfq.jpg) |
+| The workflow shows which steps ran and where evidence is missing. | The draft carries over the selected blade, revision and requested quantity. |
 
-Use **Supplier quotes** to compare uploaded replies against the enquiry. Use **Inject disruption** on the demo shortlist to see the agent recheck a supplier when a delivery assumption changes.
+Open **Saved work** in the same browser to revisit your project. Use **Supplier quotes** to compare replies you receive against the enquiry.
 
 <details>
 <summary><strong>Working with your own specifications?</strong></summary>
 
-The specification workflow accepts text, structured BOMs and PDFs with a text layer. Review proposed parts, quantities and requirements against their source before starting research. An uploaded GLB supplies visual context when you have one. Scanned drawings may need transcription or OCR before upload, and automatic CAD reconstruction requires a separate provider.
+Choose **Start with a specification** for text, structured BOMs and PDFs with a text layer. Review proposed parts, quantities and requirements against their source before starting research. An uploaded GLB supplies visual context when you have one. Scanned drawings may need transcription or OCR before upload, and automatic CAD reconstruction requires a separate provider.
 
-With Linkup configured, live research returns cited supplier leads. Public pages can help identify candidates, while stock, certification, lead time and price still need supplier evidence. [Demo and live workflows](docs/product-v2/DEMO-AND-LIVE.md)
+After confirming the parts, select one to record a supplier page. A failed search leaves the error visible and preserves buyer-entered sources.
 
 </details>
 
@@ -49,23 +49,23 @@ With Linkup configured, live research returns cited supplier leads. Public pages
 
 | Stage | What Re::Source records |
 | --- | --- |
-| Intake | The original upload, proposed parts and source references. Structured BOMs and text-layer PDFs can be processed without an AI provider. |
+| Intake | The manifest and requirements for a design package, or the uploaded specifications for a document project. Structured BOMs and text-layer PDFs can be processed without an AI provider. |
 | Research | Independent jobs for selected parts, with source links and explicit evidence gaps. Linkup supplies live sources when configured. |
 | Review | Supplier comparisons, buyer selections and versioned RFQ drafts. If a confirmed requirement changes, dependent results are invalidated. |
-| Recovery | The original turbine scenario compares buy and make routes, checks evidence gates and re-evaluates affected decisions during a simulated disruption. |
+| Saved work | The reviewed documents, sources and drafts for this browser. Reopen the original ZIP to inspect the local geometry again. |
 
 React, Vite and Three.js power the workspace. FastAPI handles intake and sourcing, and LangGraph runs the original recovery workflow. On Vercel, Postgres stores projects and checkpoints, private Blob stores uploaded originals, and Queues runs background jobs. [Architecture and API](architecture.md) · [API contract](interface.md)
 
 ## Run locally
 
-Use Python **3.12**, [uv](https://docs.astral.sh/uv/) and Node.js **26**. The prepared demo runs with SQLite and local workers without provider keys.
+Use Python **3.12**, [uv](https://docs.astral.sh/uv/) and Node.js **24 or 26**. You can record supplier pages and review drafts using SQLite and local workers without provider keys.
 
 From `backend/`:
 
 ```sh
 uv sync --locked
 PYTHON_DOTENV_DISABLED=1 RS_DATABRICKS_ENABLED=0 RS_MODEL_ENABLED=0 \
-  RS_LINKUP_ENABLED=0 RS_COMPANIES_HOUSE_ENABLED=0 RS_DELTA_PROJECTION=0 \
+  RS_COMPANIES_HOUSE_ENABLED=0 RS_DELTA_PROJECTION=0 \
   RS_TRACING=0 RS_PREWARM=0 uv run uvicorn recovery.api.app:app --reload --port 8000
 ```
 
@@ -83,7 +83,7 @@ Open [localhost:5173](http://127.0.0.1:5173). Vite forwards API requests to port
 
 Run `PYTHON_DOTENV_DISABLED=1 RS_SKIP_DATABRICKS=1 uv run pytest ../tests -q` from `backend/`. Run `npm test` and `npm run build` from `frontend/`. For browser tests, start both servers and run `npx playwright test` from `frontend/`.
 
-For connected development, copy [`.env.example`](.env.example) to `.env` and configure `OPENAI_API_KEY` for model-assisted extraction and `LINKUP_API_KEY` for live supplier research. Set `RS_DATABRICKS_ENABLED=0`, `RS_DELTA_PROJECTION=0` and `RS_TRACING=0` for the Vercel provider configuration.
+To enable automatic research, remove `PYTHON_DOTENV_DISABLED=1` from the backend command, copy [`.env.example`](.env.example) to `.env` and set `LINKUP_API_KEY`. Restart the backend. Model-assisted extraction is optional and requires `OPENAI_API_KEY` and `RS_MODEL_ENABLED=1`. Set `RS_DATABRICKS_ENABLED=0`, `RS_DELTA_PROJECTION=0` and `RS_TRACING=0` for the Vercel provider configuration.
 
 </details>
 
