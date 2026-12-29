@@ -53,7 +53,7 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 export function AgentFlow(props: FlowSnapshot & { caseId?: string | null; focusId?: string | null; onFocusCandidate?: (id: string) => void }) {
   const visible = FLOW_STAGES.includes(props.stage);
-  const [mode, setModeState] = useState<Mode>(() => (store.get(MODE_KEY) as Mode | null) ?? "split");
+  const [mode, setModeState] = useState<Mode>(() => (store.get(MODE_KEY) as Mode | null) ?? (innerWidth > 1100 ? "split" : "scene"));
   const [height, setHeight] = useState(() => {
     const vh = typeof innerHeight === "number" && innerHeight > 0 ? innerHeight : 900;
     return Math.round(clamp(Number(store.get(HEIGHT_KEY)) || vh * 0.44, 260, Math.max(260, vh * 0.75)));
@@ -70,12 +70,11 @@ export function AgentFlow(props: FlowSnapshot & { caseId?: string | null; focusI
 
   const { nodes, edges } = useMemo(() => buildGraph(props), [
     props.stage, props.part?.name, props.part?.partNumber, props.part?.revision,
-    props.need, props.assessed, props.checked, props.progress, props.disrupted,
-    props.recheck, props.procure, props.chosenId, props.phase, props.busy, props.error,
+    props.need, props.phase, props.busy, props.error,
     props.project, props.partId,
   ]);
-  const loadingOffers = props.stage === "discovery" && props.busy === "research" && !props.assessed.length && !props.error;
-  const status = props.error ? { label: "Error", tone: "bad" as const } : loadingOffers ? { label: "Loading offers", tone: "run" as const } : runStatus(nodes);
+  const loadingOffers = props.stage === "discovery" && props.busy === "research" && !props.error;
+  const status = props.error ? { label: "Error", tone: "bad" as const } : loadingOffers ? { label: "Searching", tone: "run" as const } : runStatus(nodes);
   const live = loadingOffers || (props.error && props.stage === "discovery") ? "discover" : liveStep(nodes);
   const focus = pinned && (pinned === "qualify" || nodes.some((n) => n.id === pinned)) ? pinned : live;
   const group = useMemo(() => stepGroup(focus, nodes), [focus, nodes]);
@@ -541,7 +540,6 @@ function Node({ n, accent, selected, focused, onSelect }: { n: FlowNode; accent:
   return (
     <div className="fl-node" data-kind={n.kind} data-status={n.status} data-selected={selected || undefined} data-focus={focused || undefined} style={{ left: n.x - 80, top: n.y - NODE / 2, "--accent": accent } as CSSProperties}>
       {n.status === "waiting" ? <span className="fl-tag">Your move</span> : null}
-      {n.simulated ? <span className="fl-sim" title="External message simulated in the demo">SIM</span> : null}
       <button type="button" className="fl-box" onClick={onSelect} aria-label={`${n.title}: ${n.sub} (${n.status})`} aria-pressed={selected}>
         <span className="fl-box-fill" />
         <Icon className="fl-icon" size={30} strokeWidth={1.6} />
@@ -762,7 +760,7 @@ function OutputPanel({
   const Icon = isQualify ? ListChecks : node ? ICONS[node.icon] : Box;
   const title = isQualify ? "Re::Source · Supplier checks" : node?.kind === "candidate" ? `${node.candidate!.name}` : node?.title ?? focus;
   const doneCount = cands.filter((c) => c.status === "done" || c.status === "alert").length;
-  const sub = isQualify ? (cands.length ? `${doneCount}/${cands.length} sites checked · 6 checks each` : "Waiting for discovered sites") : node?.sub ?? "";
+  const sub = isQualify ? (cands.length ? `${doneCount}/${cands.length} supplier sources` : "Waiting for supplier sources") : node?.sub ?? "";
   const events = log.filter((l) => (isQualify ? l.node.startsWith("cand:") : l.node === focus)).slice(-6);
   const inbound = edges.filter((e) => e.to === focus && e.items != null && e.state === "done");
   const outbound = edges.filter((e) => e.from === focus && e.items != null && e.state === "done");
@@ -792,7 +790,6 @@ function OutputPanel({
             <div style={{ minWidth: 0 }}>
               <div className="fl-out-title">
                 {title}
-                {node?.simulated ? <span className="fl-sim is-inline">SIM</span> : null}
               </div>
               <div className="fl-out-sub">{sub}</div>
             </div>
@@ -825,7 +822,7 @@ function OutputPanel({
                   );
                 })}
               </ul>
-            ) : <p className="fl-empty">Sites appear here as discovery returns them.</p>
+            ) : <p className="fl-empty">Add a supplier page or search public sources.</p>
           ) : node && node.detail.length ? (
             <dl className="fl-kv">
               {node.detail.map((d, i) => (
@@ -901,7 +898,7 @@ function Inspector({ node, onClose, onAct, canAct }: { node: FlowNode; onClose: 
         <span className="fl-insp-ico"><Icon size={18} /></span>
         <div>
           <div className="fl-insp-title">{node.title}</div>
-          <div className={`fl-insp-status is-${node.status}`}>{node.status === "waiting" ? "Waiting for you" : node.status}{node.simulated ? " · simulated" : ""}</div>
+          <div className={`fl-insp-status is-${node.status}`}>{node.status === "waiting" ? "Waiting for you" : node.status}</div>
         </div>
         <button type="button" className="fl-icon-btn" onClick={onClose} aria-label="Close details"><X size={15} /></button>
       </div>

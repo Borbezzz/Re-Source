@@ -1,16 +1,18 @@
+import { addSource, enterRequest, researchCapability } from "./studio-helpers.ts";
 import { test, expect } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
 test.use({ channel: process.env.RESOURCE_BROWSER_CHANNEL || undefined, headless: !process.env.RESOURCE_HEADED });
 const archive = fileURLToPath(new URL("../../blueprint input/mechanica-input-package.zip", import.meta.url));
 
-test("group and individual preview, keyboard selection, new-stage sourcing and widening supplier map", async ({ page }, info) => {
+test("group and individual preview, keyboard selection, stage sourcing and manual evidence", async ({ page }, info) => {
   test.setTimeout(150_000);
   await page.emulateMedia({ reducedMotion: "reduce" });
   const errors: string[] = [];
   const mutations: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("request", request => { if (request.url().includes("/api/") && request.method() !== "GET") mutations.push(request.url()); });
+  await researchCapability(page);
   await page.goto("/");
   await page.locator('input[type="file"]').first().setInputFiles(archive);
   await page.getByRole("button", { name: "Confirm and open assembly", exact: true }).click();
@@ -52,26 +54,10 @@ test("group and individual preview, keyboard selection, new-stage sourcing and w
   await expect(card).toBeVisible();
   await card.getByRole("button", { name: /^Change supplier/ }).click();
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.getByRole("button", { name: "Find suppliers", exact: true }).click();
-  await expect(page.locator(".rs-map")).toBeVisible();
-  const initialWidth = Number((await page.locator(".rs-map-base").getAttribute("viewBox"))!.split(" ")[2]);
-  const frames = await page.evaluate(() => new Promise<{ count: number; width: number }[]>(resolve => {
-    const samples: { count: number; width: number }[] = [];
-    const start = performance.now();
-    const timer = setInterval(() => {
-      const el = document.querySelector<HTMLElement>(".rs-map");
-      const svg = el?.querySelector("svg");
-      if (el && svg) samples.push({ count: Number(el.dataset.visibleSuppliers), width: Number(svg.getAttribute("viewBox")!.split(" ")[2]) });
-      if (performance.now() - start > 6500) { clearInterval(timer); resolve(samples); }
-    }, 80);
-  }));
-  await expect(page.locator(".rs-map [data-pin]")).toHaveCount(8);
-  const early = frames.find(frame => frame.count > 0 && frame.count < 6)!;
-  expect(early).toBeTruthy();
-  // The camera zooms out once as the batch arrives, independently of pin reveals.
-  expect(frames.at(-1)!.width).toBeGreaterThan(initialWidth * 2);
-  await page.screenshot({ path: info.outputPath("supplier-map.png") });
-  await info.attach("map-framing", { body: JSON.stringify(frames), contentType: "application/json" });
+  await enterRequest(page);
+  await addSource(page);
+  await expect(page.getByRole("heading", { name: "Compressor stage 3 rotor blades" })).toBeVisible();
+  await page.screenshot({ path: info.outputPath("supplier-sources.png") });
   await expect(page.getByText("Sourcing agent", { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });

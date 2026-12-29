@@ -1,5 +1,7 @@
 # ReSource: demo and real product workflow
 
+> **Historical design notes.** See the [current walkthrough](../../README.md#source-a-turbofan-blade) for the upload, supplier research and RFQ workflow. New projects use live research or buyer-entered sources. The simulated mailbox and receipts below describe the earlier demo.
+
 Implementation target, 15 November 2026. This resolves the earlier product-flow
 draft using Yixin's direction: product-agnostic assemblies, several prepared demo
 models, reviewed requirements, parallel research and a concrete decision output.

@@ -67,6 +67,18 @@ def _json_field_source(document: dict, row: dict, key: str) -> dict | None:
     return None
 
 
+def supplier_url(value: str) -> bool:
+    """Only store navigable source links. Buyer-provided URLs are never fetched."""
+    if not isinstance(value, str) or any(c.isspace() or c in "\\\x00" for c in value):
+        return False
+    try:
+        url = urlsplit(value)
+        return bool(url.scheme in {"http", "https"} and url.hostname and url.username is None
+                    and url.password is None and url.port != 0)
+    except ValueError:
+        return False
+
+
 class ProductWorkers:
     def _document_text(self, project_id: str, doc: dict) -> tuple[str, str]:
         if doc.get("text"):
@@ -243,6 +255,43 @@ class ProductWorkers:
             self._dispatch(jid)
         return self.get(project_id)
 
+    def add_lead(self, project_id: str, part_id: str, supplier_name: str, source_url: str,
+                 notes: str, expected_input_version: int) -> dict:
+        if not supplier_url(source_url):
+            raise invalid("Enter an HTTP or HTTPS supplier page without credentials.")
+        with self._mutate(project_id) as p:
+            if p["input_version"] != expected_input_version:
+                raise conflict("PRODUCT_CHANGED", "The specification changed. Reopen this part before adding a source.")
+            part = next((item for item in p["parts"] if item["part_id"] == part_id), None)
+            if not part or part["status"] != "confirmed":
+                raise invalid("Confirm this part before adding a supplier source.")
+            record = next((job for job in p["research"] if job["part_id"] == part_id), None)
+            if record and (record["mode"] != "live" or record["status"] in {"queued", "running"}):
+                raise conflict("RESEARCH_UNAVAILABLE", "Wait for live research to finish before adding a source.")
+            now = st.now_iso()
+            if not record:
+                record = {"part_id": part_id, "job_id": f"manual-{uuid.uuid4().hex[:16]}", "mode": "live",
+                          "providers_used": [], "candidates": [], "started_at": now}
+                p["research"].append(record)
+            if any(c["source_url"] == source_url for c in record["candidates"]):
+                raise invalid("This source is already listed for this part.")
+            if sum(c["data_origin"] == "buyer_provided" for c in record["candidates"]) >= 20:
+                raise invalid("A part supports up to 20 buyer-provided sources.")
+            self._pause_agent_for_change(p, "A buyer added a supplier source. Review the leads before resuming.")
+            candidate = ProductCandidate(
+                candidate_id=f"buyer-{uuid.uuid4().hex[:16]}", part_id=part_id, supplier_name=supplier_name,
+                source_url=source_url, data_origin="buyer_provided", summary=notes or "Added by buyer. Verify the supplier directly.",
+                evidence=[{"requirement_key": r["key"], "status": "unknown", "source_url": source_url,
+                           "note": f"Request evidence for {r['label'].lower()}: {requirement_value(r)}."}
+                          for r in part["requirements"]])
+            record["candidates"].append(candidate.model_dump(mode="json"))
+            record.update(status="complete", stage="complete", completed_at=now,
+                          summary=f"{len(record['candidates'])} supplier leads. All require verification.")
+            if not p["package"] and all(r["status"] not in {"queued", "running"} for r in p["research"]):
+                p["status"] = "results"
+            self._event(p, "supplier.added", f"Buyer added {supplier_name} for {part['name']}. No supplier contacted.", part_id)
+        return self.get(project_id)
+
     def _queue_research(self, p: dict, part_ids: list[str] | None = None, mode: str | None = None) -> list[str]:
         """Prepare fan-out records inside the caller's transaction; caller publishes after commit."""
         job_ids = []
@@ -259,10 +308,12 @@ class ProductWorkers:
             prior = next((r for r in p["research"] if r["part_id"] == pid), None)
             if prior and prior["status"] in {"queued", "running"}:
                 continue
+            provided = [c for c in (prior or {}).get("candidates", [])
+                        if chosen_mode == "live" and c["data_origin"] == "buyer_provided"]
             jid = f"research-product-{uuid.uuid4().hex[:16]}"
             p["research"] = [r for r in p["research"] if r["part_id"] != pid]
             p["research"].append({"part_id": pid, "job_id": jid, "status": "queued", "stage": "queued", "mode": chosen_mode,
-                                   "candidates": [], "providers_used": []})
+                                   "candidates": provided, "providers_used": []})
             p["selections"].pop(pid, None)
             self._prepare(p, "product_research", {"part_id": pid, "job_id": jid, "input_version": p["input_version"]}, jid)
             self._event(p, "research.queued", f"Supplier research queued for {part_map[pid]['name']}.", pid)
@@ -314,7 +365,9 @@ class ProductWorkers:
                     target = self._research_record(current, part_id, job_id, input_version)
                     if not target:
                         return
-                    target.update(status="complete", stage="complete", candidates=candidates, summary=summary,
+                    # The input revision owns manual sources. Refresh only provider results.
+                    provided = [c for c in target["candidates"] if c["data_origin"] == "buyer_provided"]
+                    target.update(status="complete", stage="complete", candidates=candidates + provided, summary=summary,
                                   providers_used=providers, completed_at=st.now_iso(), error=None)
                     if all(r["status"] not in {"queued", "running"} for r in current["research"]):
                         current["status"] = "results"
@@ -326,7 +379,11 @@ class ProductWorkers:
             with self._mutate(project_id) as current:
                 target = self._research_record(current, part_id, job_id, input_version)
                 if target:
-                    target.update(status="failed", stage="failed", error=message, completed_at=st.now_iso())
+                    if target["candidates"]:
+                        target.update(status="complete", stage="complete", error=message,
+                                      summary="Only buyer-provided sources are available.", completed_at=st.now_iso())
+                    else:
+                        target.update(status="failed", stage="failed", error=message, completed_at=st.now_iso())
                     if all(r["status"] not in {"queued", "running"} for r in current["research"]):
                         current["status"] = "results"
                     self._event(current, "research.failed", message, part_id)
@@ -350,21 +407,18 @@ class ProductWorkers:
             return [], providers
         sources, seen, succeeded = [], set(), False
         for query in queries:
-            response = linkup.search(query, max_results=4)
+            response = linkup.search(query, max_results=4, fresh=True)
             if not response.get("ok"):
                 continue
             succeeded = True
             for source in response.get("results", []):
                 url = source.get("url", "")
-                try:
-                    parsed = urlsplit(url)
-                    safe = parsed.scheme in {"https", "http"} and parsed.hostname and not parsed.username and not parsed.password
-                except ValueError:
-                    safe = False
-                if not safe or url in seen:
+                if not supplier_url(url) or url in seen:
                     continue
                 seen.add(url)
-                sources.append({"url": url, "title": str(source.get("title", ""))[:300], "snippet": str(source.get("snippet", ""))[:1600]})
+                sources.append({"url": url, "title": str(source.get("title") or "")[:300],
+                                "snippet": str(source.get("snippet") or "")[:1600],
+                                "retrieved_at": response.get("retrieved_at") or st.now_iso()})
         if not succeeded:
             raise RuntimeError("Linkup searches failed")
         providers.append("linkup")
@@ -399,7 +453,7 @@ class ProductWorkers:
             cid = "lead-" + hashlib.sha256((pid + source["url"]).encode()).hexdigest()[:14]
             candidates.append(ProductCandidate.model_validate({"candidate_id": cid, "part_id": pid, "supplier_name": supplier,
                 "country": country, "summary": text[:1800], "source_url": source["url"], "data_origin": "public_web", "eligibility": "unverified",
-                "evidence": checks, "retrieved_at": st.now_iso()}).model_dump(mode="json"))
+                "evidence": checks, "retrieved_at": source["retrieved_at"]}).model_dump(mode="json"))
         return candidates, providers
 
     def select_candidate(self, project_id: str, part_id: str, candidate_id: str) -> dict:
@@ -438,8 +492,11 @@ class ProductWorkers:
                 gaps.append("Obtain a dated quotation, current availability and documentary evidence for every required specification. Public claims are not verified compliance.")
                 req_text = "\n".join(f"- {r['label']}: {requirement_value(r)}" for r in part["requirements"])
                 quantity = enquiry["quantity"] if enquiry else part["quantity"]
-                supplier = candidate["supplier_name"].removesuffix(" (sample)")
+                supplier = candidate["supplier_name"]
+                if candidate["data_origin"] == "synthetic_demo":
+                    supplier = supplier.removesuffix(" (sample)")
                 reference = part.get("part_number") or part["name"]
+                identity = f"{part['name']} ({reference})" if part.get("part_number") else part["name"]
                 subject = f"Request for quotation — {reference} — Qty {quantity}"
                 selected = f"Selected assembly item: {enquiry['selected_item']}\n" if enquiry else ""
                 if enquiry:
@@ -452,7 +509,7 @@ class ProductWorkers:
                     signature = "Procurement team"
                 rfq = (f"Dear {supplier} sales team,\n\n"
                        f"Please provide a quotation for the following part for our {p['name']} assembly.\n\n"
-                       f"Part: {part['name']}\n{selected}Quantity required: {quantity} {'unit' if quantity == 1 else 'units'}\n\n"
+                       f"Part: {identity}\n{selected}Quantity required: {quantity} {'unit' if quantity == 1 else 'units'}\n\n"
                        f"Specification and supporting documents required:\n{req_text}\n\n"
                        f"{delivery}\n\n"
                        "Please include the following in your quotation:\n"
@@ -469,14 +526,15 @@ class ProductWorkers:
                               "candidate_id": cid, "data_origin": candidate["data_origin"], "requirements": part["requirements"], "evidence_gaps": gaps,
                               "rfq_subject": subject, "rfq_text": rfq})
             p["package"] = {"package_id": f"rfq-{uuid.uuid4().hex[:16]}", "status": "draft", "input_version": p["input_version"], "items": items,
-                            "created_at": st.now_iso(), "approval_scope": "simulation_only", "enquiry": enquiry}
+                            "created_at": st.now_iso(), "enquiry": enquiry,
+                            "approval_scope": "simulation_only" if all(item["data_origin"] == "synthetic_demo" for item in items) else "draft_review"}
             p["status"] = "packaged"
             self._event(p, "package.drafted", f"Drafted {len(items)} RFQs with reviewed specifications and outstanding evidence requests. Nothing has been sent.")
         return self.get(project_id)
 
     def approve_package(self, project_id: str, acknowledge_unverified: bool, expected_package_id: str) -> dict:
         if not acknowledge_unverified:
-            raise invalid("Acknowledge that supplier evidence is unverified and this approval permits simulation only.")
+            raise invalid("Acknowledge that supplier evidence is unverified and approval does not send an enquiry.")
         with self._mutate(project_id) as p:
             package = p["package"]
             if not package or package["package_id"] != expected_package_id or package["input_version"] != p["input_version"]:
@@ -491,6 +549,8 @@ class ProductWorkers:
             package = p["package"]
             if not package or package["package_id"] != expected_package_id or package["status"] == "draft" or package["input_version"] != p["input_version"]:
                 raise conflict("APPROVAL_REQUIRED", "Approve the current draft package before simulating an action.")
+            if not p["demo_id"] or any(item["data_origin"] != "synthetic_demo" for item in package["items"]):
+                raise invalid("Only a prepared demo can create a simulated receipt.")
             if package["status"] == "approved":
                 package.update(status="simulated", simulated_at=st.now_iso(), receipt=f"RFQ-{uuid.uuid4().hex[:12].upper()}",
                                notice="Simulation completed. No supplier was contacted, no order was placed and no financial transaction occurred.")

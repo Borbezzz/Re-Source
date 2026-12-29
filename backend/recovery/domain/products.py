@@ -88,7 +88,7 @@ class ProductCandidate(ProductContract):
     lead_time_days: int | None = Field(default=None, ge=0)
     summary: str
     source_url: str | None = None
-    data_origin: Literal["synthetic_demo", "public_web"] = "synthetic_demo"
+    data_origin: Literal["synthetic_demo", "public_web", "buyer_provided"] = "synthetic_demo"
     eligibility: Literal["unverified"] = "unverified"
     evidence: list[ProductEvidence] = Field(default_factory=list)
     retrieved_at: str | None = None
@@ -136,7 +136,7 @@ class ProductPackageItem(ProductContract):
     quantity: int
     supplier_name: str
     candidate_id: str
-    data_origin: Literal["synthetic_demo", "public_web"]
+    data_origin: Literal["synthetic_demo", "public_web", "buyer_provided"]
     requirements: list[ProductRequirement]
     evidence_gaps: list[str]
     rfq_subject: str = ""
@@ -152,7 +152,7 @@ class ProductPackage(ProductContract):
     enquiry: ProductEnquiry | None = None
     approved_at: str | None = None
     approved_by: str | None = None
-    approval_scope: Literal["simulation_only"] = "simulation_only"
+    approval_scope: Literal["simulation_only", "draft_review"] = "simulation_only"
     simulated_at: str | None = None
     receipt: str | None = None
     notice: str = "Draft RFQs only. No supplier has been contacted and no order has been placed."
@@ -303,6 +303,14 @@ class ProductModelRequest(ProductContract):
 class ProductInvestigateRequest(ProductContract):
     part_ids: list[str] | None = Field(default=None, max_length=50)
     mode: Literal["demo", "live"] | None = None
+
+
+class SupplierLeadRequest(ProductContract):
+    part_id: str = Field(min_length=1, max_length=100)
+    supplier_name: str = Field(min_length=1, max_length=160, pattern=r"^[^\r\n]+$")
+    source_url: str = Field(min_length=1, max_length=2048)
+    notes: str = Field(default="", max_length=1600)
+    expected_input_version: int = Field(ge=1)
 
 
 class ProductSelectionRequest(ProductContract):

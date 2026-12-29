@@ -1,3 +1,4 @@
+import { addSource, enterRequest, researchCapability } from "./studio-helpers.ts";
 import { test, expect } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
@@ -9,6 +10,7 @@ test("full upload exposes sourcing for rings, housings, nozzle pieces and fasten
   await page.emulateMedia({ reducedMotion: "reduce" });
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
+  await researchCapability(page);
   await page.goto("/");
   await page.locator('input[type="file"]').first().setInputFiles(archive);
   await page.getByRole("button", { name: "Confirm and open assembly", exact: true }).click();
@@ -39,8 +41,9 @@ test("full upload exposes sourcing for rings, housings, nozzle pieces and fasten
   await expect(fastener).toHaveCSS("opacity", "1");
   await page.screenshot({ path: info.outputPath("fastener-sourcing.png") });
   await fastener.getByRole("button", { name: /^Change supplier/ }).click();
-  await page.getByRole("button", { name: "Find suppliers", exact: true }).click();
-  await expect(page.locator(".rs-map [data-pin]")).toHaveCount(8);
+  await enterRequest(page);
+  await addSource(page);
+  await expect(page.getByRole("heading", { name: "Fastener 01", exact: true })).toBeVisible();
   await expect(page.getByText("Sourcing agent", { exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath("fastener-suppliers.png") });
   expect(errors).toEqual([]);

@@ -89,8 +89,11 @@ export function buildAssemblyTree(nodes: AssemblyNode[], components: PackageComp
       componentId: component?.componentId ?? null, children });
   }
   // Packages without the Mechanica assembly metadata still expose their explicit manifest mappings.
-  if (!roots.length) return components.map(c => ({ id: c.componentId, name: c.name, nodeIds: c.nodeIds,
-    assemblyId: c.parentAssemblyId, pieceCount: 1, componentId: c.componentId, children: [] }));
+  const exposed = new Set([...indexAssembly(roots).values()].map(item => item.componentId));
+  for (const c of components) {
+    if (!exposed.has(c.componentId)) roots.push({ id: `component:${c.componentId}`, name: c.name, nodeIds: c.nodeIds,
+      assemblyId: c.parentAssemblyId, pieceCount: c.nodeIds.length, componentId: c.componentId, children: [] });
+  }
   return roots;
 }
 

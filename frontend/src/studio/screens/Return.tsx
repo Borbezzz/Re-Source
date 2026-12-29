@@ -1,14 +1,12 @@
 import { motion } from "motion/react";
 import { Check, CircleHelp, Clock, RotateCcw } from "lucide-react";
 import type { PackageComponent } from "../data/package.ts";
-import type { Assessed } from "../data/checks.ts";
 import type { ProductProject } from "../../product-flow/types.ts";
 import type { ReassemblyPhase } from "../scene/EngineCanvas.tsx";
 
 export function ReturnPanel({
   component,
   project,
-  chosen,
   phase,
   onReplay,
   onAssembly,
@@ -16,31 +14,29 @@ export function ReturnPanel({
 }: {
   component: PackageComponent;
   project: ProductProject;
-  chosen: Assessed | null;
   phase: ReassemblyPhase;
   onReplay: () => void;
   onAssembly: () => void;
   onNew: () => void;
 }) {
-  const supplier = chosen?.candidate.supplier_name.replace(" (sample)", "") ?? "selected supplier";
   const events = [...project.events].reverse().slice(0, 6);
   return (
     <div className="rs-ui-layer">
       <div className="rs-crumb rs-eyebrow">Assembly / Reassembly preview</div>
       <motion.section className="rs-return-panel rs-panel" initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }} aria-live="polite">
         <div style={{ display: "grid", gap: 6 }}>
-          <span className="rs-eyebrow">{phase === "done" ? "Replacement matched" : phase === "remove" ? "Removing faulty part" : phase === "insert" ? "Inserting replacement" : "Preparing preview"}</span>
+          <span className="rs-eyebrow">{phase === "done" ? "Preview complete" : phase === "remove" ? "Removing faulty part" : phase === "insert" ? "Inserting replacement" : "Preparing preview"}</span>
           <h1 className="rs-h2">Reassembly preview</h1>
           <p className="rs-small" style={{ margin: 0 }}>
-            {component.name} from {supplier}. A visual preview — not a functional test or proof of compatibility.
+            This preview moves the original {component.name} in your uploaded model. It cannot verify the fit of a replacement.
           </p>
         </div>
         <div>
           <div className="rs-state">
             <span className="rs-check-ico pass"><Check size={14} strokeWidth={3} /></span>
             <div>
-              <b>Replacement identity</b>
-              <p className="rs-mono">{component.partNumber} · Rev {component.revision} matched to the supplier offer (supplier claim).</p>
+              <b>Requested identity</b>
+              <p className="rs-mono">{component.partNumber} · Rev {component.revision} from your specification.</p>
             </div>
           </div>
           <div className="rs-state">
@@ -53,8 +49,8 @@ export function ReturnPanel({
           <div className="rs-state">
             <span className="rs-check-ico" style={{ color: "var(--rs-amber)" }}><Clock size={18} /></span>
             <div>
-              <b>Procurement · quote confirmed</b>
-              <p>{project.package?.receipt ? `Receipt ${project.package.receipt}. ` : ""}Order not committed. Dispatch not confirmed.</p>
+              <b>RFQ · {project.package?.status}</b>
+              <p>Use Supplier quotes to review actual replies. This preview does not contact the supplier.</p>
             </div>
           </div>
         </div>

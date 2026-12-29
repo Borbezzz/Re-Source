@@ -9,8 +9,8 @@ type BrowserProps = {
   onHover: (item: AssemblyItem | null) => void;
 };
 
-function PartRow({ item, depth, selected, onSelect, onHover }: Omit<BrowserProps, "items"> & { item: AssemblyItem; depth: number }) {
-  const [open, setOpen] = useState(depth === 0 && item.assemblyId === "fan");
+function PartRow({ items, item, depth, selected, onSelect, onHover }: BrowserProps & { item: AssemblyItem; depth: number }) {
+  const [open, setOpen] = useState(depth === 0 && item === items[0]);
   const childrenId = useId();
   const branch = item.children.length > 0;
   return (
@@ -34,7 +34,7 @@ function PartRow({ item, depth, selected, onSelect, onHover }: Omit<BrowserProps
       </div>
       {branch && open ? (
         <ul id={childrenId} className="rs-part-children">
-          {item.children.map(child => <PartRow key={child.id} item={child} depth={depth + 1} selected={selected} onSelect={onSelect} onHover={onHover} />)}
+          {item.children.map(child => <PartRow items={item.children} key={child.id} item={child} depth={depth + 1} selected={selected} onSelect={onSelect} onHover={onHover} />)}
         </ul>
       ) : null}
     </li>
@@ -52,7 +52,7 @@ export function AssemblyBrowser({ items, selected, onSelect, onHover }: BrowserP
       {open ? <>
         <p className="rs-parts-hint">Hover to highlight. Expand a group to inspect each piece.</p>
         <ul className="rs-part-tree" onPointerLeave={() => onHover(null)}>
-          {items.map(item => <PartRow key={item.id} item={item} depth={0} selected={selected} onSelect={onSelect} onHover={onHover} />)}
+          {items.map(item => <PartRow items={items} key={item.id} item={item} depth={0} selected={selected} onSelect={onSelect} onHover={onHover} />)}
         </ul>
       </> : null}
     </aside>
@@ -65,7 +65,7 @@ export function InspectionCard({ item, onClose }: { item: AssemblyItem; onClose:
       <div className="rs-inspection-heading"><h2 className="rs-anchor-title">{item.name}</h2>
         <button type="button" className="rs-btn rs-btn-ghost rs-btn-sm" onClick={onClose} aria-label="Clear selection"><X size={16} /></button>
       </div>
-      <p className="rs-small">{item.pieceCount === 1 ? "1 model piece" : `${item.pieceCount.toLocaleString()} model pieces`} · prepared assembly</p>
+      <p className="rs-small">{item.pieceCount === 1 ? "1 model piece" : `${item.pieceCount.toLocaleString()} model pieces`} · uploaded assembly</p>
       <p className="rs-small rs-inspection-note">{item.children.length
         ? "Expand this group and select a part to replace it or change its supplier."
         : "This geometry has no sourcing specification in the uploaded package. A part identity and requirements are needed before supplier research."}</p>

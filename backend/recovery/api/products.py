@@ -102,6 +102,11 @@ def product_router(service_provider: Callable, idempotent: Callable) -> APIRoute
         return await command(project_id, "agent:resume", idempotency_key, body.model_dump(),
                              lambda: service().agent_resume(project_id, body.expected_run_id, body.expected_version), 202)
 
+    @router.post("/{project_id}/leads", response_model=P.ProductProject)
+    async def add_lead(project_id: str, body: P.SupplierLeadRequest, idempotency_key: str | None = Header(None)):
+        payload = body.model_dump()
+        return await command(project_id, "add_lead", idempotency_key, payload, lambda: service().add_lead(project_id, **payload))
+
     @router.patch("/{project_id}/selections", response_model=P.ProductProject)
     async def select(project_id: str, body: P.ProductSelectionRequest, idempotency_key: str | None = Header(None)):
         return await command(project_id, "select", idempotency_key, body.model_dump(), lambda: service().select_candidate(project_id, body.part_id, body.candidate_id))

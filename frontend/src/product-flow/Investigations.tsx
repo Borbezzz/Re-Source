@@ -20,7 +20,7 @@ export function investigationState(project: ProductProjectSummary): string {
     return `Researching ${project.active_research_count} ${project.active_research_count === 1 ? "part" : "parts"}`;
   if (project.status === "extracting") return "Reading documents";
   if (project.package_status === "simulated") return "Demo complete";
-  if (project.package_status === "approved") return "Ready to simulate";
+  if (project.package_status === "approved") return "RFQ reviewed";
   if (project.package_status === "draft") return "Review RFQ";
   if (project.failed_research_count) return "Research needs attention";
   if (project.completed_research_count) return "Review suppliers";
@@ -124,7 +124,7 @@ export function Investigations() {
         <section className="investigations-empty">
           <h2>Your investigations will appear here</h2>
           <p>
-            Start with your own design package or a prepared demo. Your
+            Start with an assembly or a specification. Your
             documents, research and supplier choices stay together.
           </p>
           <a className="text-button" href="#new">
