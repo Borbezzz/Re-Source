@@ -354,10 +354,13 @@ function Engine(props: EngineCanvasProps & { prepared: Prepared }) {
   }, [p, selected, inspection, hovered, isolate, invalidate]);
 
   useFrame((_, delta) => {
-    const dt = Math.min(delta, 0.05);
+    // Keep motion tied to elapsed time on low frame-rate devices, while
+    // bounding the first step after a long pause in demand rendering.
+    const dt = Math.min(delta, 0.25);
     let moving = false;
+    const skipMotion = reducedMotion();
     const damp = (value: number, target: number, speed: number) => {
-      if (Math.abs(value - target) < 0.001 || (mode === "scan" && reducedMotion())) return target;
+      if (Math.abs(value - target) < 0.001 || skipMotion) return target;
       moving = true;
       return THREE.MathUtils.damp(value, target, speed, dt);
     };
@@ -382,7 +385,7 @@ function Engine(props: EngineCanvasProps & { prepared: Prepared }) {
 
     if (selected) {
       const previousPhase = phaseT.current;
-      phaseT.current = damp(previousPhase, phase === "remove" ? 1 : 0, phase === "insert" ? 2.2 : 2.6);
+      phaseT.current = phase === "done" ? 0 : damp(previousPhase, phase === "remove" ? 1 : 0, phase === "insert" ? 2.2 : 2.6);
       if (phaseT.current !== previousPhase) {
         transformsChanged = true;
         for (const n of movingNodes) {
@@ -483,6 +486,7 @@ function SelectedCallout({ prepared, nodes, name, id, rightInset = 0, leftInset 
 
 function Rig({ prepared, selected, inspection, mode, resetKey, rightInset = 0, leftInset = 0, turntable, wide, exploded }: { prepared: Prepared; selected: string | null; inspection?: AssemblyItem | null; mode: SceneMode; resetKey: number; rightInset?: number; leftInset?: number; turntable: boolean; wide: boolean; exploded: boolean }) {
   const ref = useRef<CameraControls>(null);
+  const lastMode = useRef<SceneMode | null>(null);
   const { size, camera, gl, invalidate } = useThree();
   const cam = camera as THREE.PerspectiveCamera;
   useEffect(() => {
@@ -502,13 +506,17 @@ function Rig({ prepared, selected, inspection, mode, resetKey, rightInset = 0, l
   useEffect(() => {
     const cc = ref.current;
     if (!cc) return;
+    // Establish the new framing immediately when opening or restoring a
+    // scene. Animate user-driven changes within an already visible scene.
+    const animate = mode === "explore" && lastMode.current === mode && !reducedMotion();
+    lastMode.current = mode;
     const v = THREE.MathUtils.degToRad(cam.fov / 2);
     const usableAspect = Math.max(size.width - inset, size.width * 0.25) / size.height;
     const h = Math.atan(Math.tan(v) * usableAspect);
     const fit = (center: THREE.Vector3, radius: number, k: number, dir = VIEW_DIR) => {
       const dist = (radius / Math.sin(Math.min(v, h))) * k;
       const eye = center.clone().addScaledVector(dir, dist);
-      void cc.setLookAt(eye.x, eye.y, eye.z, center.x, center.y, center.z, !reducedMotion());
+      void cc.setLookAt(eye.x, eye.y, eye.z, center.x, center.y, center.z, animate);
     };
     if ((selected || inspection) && mode === "explore" && !wide) {
       prepared.root.updateMatrixWorld(true);
@@ -533,14 +541,14 @@ function Rig({ prepared, selected, inspection, mode, resetKey, rightInset = 0, l
         distance = Math.max(distance, corner.dot(VIEW_DIR) + Math.max(Math.abs(corner.dot(right)) / Math.tan(h), Math.abs(corner.dot(up)) / Math.tan(v)));
       }
       const eye = center.clone().addScaledVector(VIEW_DIR, distance * 1.12);
-      void cc.setLookAt(eye.x, eye.y, eye.z, center.x, center.y, center.z, !reducedMotion());
+      void cc.setLookAt(eye.x, eye.y, eye.z, center.x, center.y, center.z, animate);
     } else {
       const box = boundsOf([prepared.root]);
       const size = box.getSize(new THREE.Vector3());
       const dist = Math.max(size.x / Math.tan(h), size.y / Math.tan(v)) * 0.58 + size.z / 2;
       const center = box.getCenter(new THREE.Vector3());
       const eye = center.clone().addScaledVector(VIEW_DIR, narrow ? dist * 1.15 : dist);
-      void cc.setLookAt(eye.x, eye.y, eye.z, center.x, center.y, center.z, !reducedMotion());
+      void cc.setLookAt(eye.x, eye.y, eye.z, center.x, center.y, center.z, animate);
     }
   }, [selected, inspection, mode, resetKey, prepared, size.width, size.height, inset, wide, cam, narrow, exploded]); // eslint-disable-line react-hooks/exhaustive-deps
   useFrame((_, dt) => {

@@ -6,7 +6,7 @@ test.use({ channel: process.env.RESOURCE_BROWSER_CHANNEL || undefined });
 const archive = fileURLToPath(new URL("../../blueprint input/mechanica-input-package.zip", import.meta.url));
 
 test("full-detail assembly sleeps at rest and wakes for controls and the complete reassembly journey", async ({ page }, info) => {
-  test.setTimeout(240_000);
+  test.setTimeout(420_000); // Includes a full-detail render on software WebGL workers.
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") errors.push(message.text()); });

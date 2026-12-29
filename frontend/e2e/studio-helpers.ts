@@ -31,4 +31,8 @@ export async function addSource(page: Page) {
   await page.getByRole("button", { name: "Add supplier", exact: true }).click();
   await expect(page.getByRole("link", { name: "View source" })).toHaveAttribute("href", "https://example.org/catalogue");
   await expect(page.getByRole("article").filter({ hasText: "Example Components" })).toContainText("Unverified");
+  // Narrow windows start in the scene view and expose the workflow through a dock.
+  const dock = page.getByRole("button", { name: /^Open the agent workflow/ });
+  if (await dock.isVisible()) await dock.click();
+  await expect(page.getByRole("region", { name: "Sourcing agent workflow" })).toBeVisible();
 }
