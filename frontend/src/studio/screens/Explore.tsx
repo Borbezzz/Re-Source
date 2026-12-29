@@ -2,11 +2,21 @@ import { useId, useState } from "react";
 import { motion } from "motion/react";
 import { ArrowLeft, ArrowRight, ChevronDown, Expand, Minimize2, RefreshCcw, RotateCw, Scissors, X } from "lucide-react";
 import type { PackageComponent, RequirementSet } from "../data/package.ts";
-import type { SourcingNeed } from "../data/checks.ts";
 import { ComponentThumb } from "../scene/ComponentThumb.tsx";
-import { DESTINATION } from "../data/sites.ts";
 
-const MAX_PURCHASE_QUANTITY = 100;
+
+const MAX_PURCHASE_QUANTITY = 1_000_000;
+export type SourcingNeed = {
+  reason: "faulty" | "supplier";
+  quantity: number;
+  requiredBy: string;
+  destination: string;
+  company: string;
+  contact: string;
+};
+export function initialNeed(): SourcingNeed {
+  return { reason: "faulty", quantity: 1, requiredBy: "", destination: "", company: "", contact: "" };
+}
 
 export function ComponentsPanel({ components, selected, onSelect }: { components: PackageComponent[]; selected: string | null; onSelect: (id: string) => void }) {
   const [open, setOpen] = useState(true);
@@ -77,6 +87,8 @@ export function ContextCard({
   onBack,
   onClose,
   onSubmit,
+  canSearch,
+  hasResults,
   busy,
 }: {
   glbUrl: string;
@@ -89,9 +101,11 @@ export function ContextCard({
   onBack: () => void;
   onClose: () => void;
   onSubmit: () => void;
+  canSearch: boolean;
+  hasResults: boolean;
   busy: boolean;
 }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const quantityId = useId();
   const [quantity, setQuantity] = useState(() => String(need.quantity));
   const quantityValue = Number(quantity);
@@ -129,7 +143,7 @@ export function ContextCard({
           <dl className="rs-kv">
             <dt>In assembly</dt>
             <dd>
-              {component.assemblyQuantity} × in {component.parentAssemblyId}
+              {component.assemblyQuantity} ×{component.parentAssemblyId && ` in ${component.parentAssemblyId}`}
             </dd>
             <dt>Requirements</dt>
             <dd>
@@ -138,15 +152,18 @@ export function ContextCard({
             <dt>Condition</dt>
             <dd style={{ textTransform: "capitalize" }}>{requirement.condition}</dd>
           </dl>
+          {requirement.notes && (
+            <details className="rs-spec-notes"><summary>Specification notes</summary><p>{requirement.notes}</p></details>
+          )}
           <div className="rs-context-actions">
             <button type="button" className="rs-choice" onClick={() => onStart("faulty")}>
               Replace faulty part
-              <small>Source the same approved part and revision</small>
+              <small>Request the specified part and revision</small>
               <ArrowRight size={17} />
             </button>
             <button type="button" className="rs-choice" onClick={() => onStart("supplier")}>
               Change supplier
-              <small>Find another qualified supplying site</small>
+              <small>Review other suppliers and their sources</small>
               <ArrowRight size={17} />
             </button>
           </div>
@@ -156,7 +173,7 @@ export function ContextCard({
           className="rs-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (quantityError || busy) return;
+            if (quantityError || busy || !need.company.trim() || !need.contact.trim() || !need.destination.trim()) return;
             onSubmit();
           }}
         >
@@ -197,26 +214,34 @@ export function ContextCard({
             </div>
             <label className="rs-field">
               <span>Required on site by</span>
-              <input className="rs-input" type="date" min={today} value={need.requiredBy} onChange={(e) => e.target.value && onNeed({ ...need, requiredBy: e.target.value })} required />
+              <input className="rs-input" type="date" min={today} value={need.requiredBy} onChange={(e) => onNeed({ ...need, requiredBy: e.target.value })} required />
             </label>
           </div>
           <label className="rs-field">
             <span>Delivery site</span>
-            <input className="rs-input" value={DESTINATION.site} readOnly aria-describedby="dest-note" />
+            <input className="rs-input" required pattern=".*\S.*" maxLength={500} value={need.destination} onChange={e => onNeed({ ...need, destination: e.target.value })} />
           </label>
-          <label className="rs-field">
-            <span>Budget (optional)</span>
-            <input className="rs-input" inputMode="numeric" placeholder="No limit" value={need.budget ?? ""} onChange={(e) => onNeed({ ...need, budget: e.target.value ? Number(e.target.value.replace(/\D/g, "")) || null : null })} />
-          </label>
-          <p className="rs-note" id="dest-note">
-            Sourcing the exact approved part: <span className="rs-mono">{component.partNumber} Rev {component.revision}</span>, {requirement.condition}. Manufacture-to-specification or substitution needs extra evidence and acceptance, so it isn't offered here.
+          <div className="rs-row">
+            <label className="rs-field">
+              <span>Buyer company</span>
+              <input className="rs-input" required pattern=".*\S.*" maxLength={160} value={need.company} onChange={e => onNeed({ ...need, company: e.target.value })} />
+            </label>
+            <label className="rs-field">
+              <span>Buyer contact</span>
+              <input className="rs-input" required pattern=".*\S.*" maxLength={160} value={need.contact} onChange={e => onNeed({ ...need, contact: e.target.value })} />
+            </label>
+          </div>
+          <p className="rs-note">
+            {hasResults ? "Review the saved leads for this specification. Your delivery and contact details go into the draft."
+              : canSearch ? "Search sends part specifications to the configured providers. Buyer details are used only for your draft."
+              : "Automatic search needs Linkup. Add a supplier page on the next screen to prepare an RFQ."}
           </p>
           <div style={{ display: "flex", gap: 10, justifyContent: "space-between" }}>
             <button type="button" className="rs-btn rs-btn-ghost" onClick={onBack}>
               <ArrowLeft size={15} /> Back
             </button>
             <button type="submit" className="rs-btn rs-btn-grad" disabled={busy || Boolean(quantityError)}>
-              {busy ? "Starting…" : "Find suppliers"} <ArrowRight size={16} />
+              {busy ? "Starting…" : hasResults ? "View suppliers" : canSearch ? "Find suppliers" : "Add a supplier"} <ArrowRight size={16} />
             </button>
           </div>
         </form>

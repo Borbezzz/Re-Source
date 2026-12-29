@@ -6,7 +6,7 @@ export type ProviderProject = Pick<ProductProject, "capabilities" | "research" |
 export function workflowProviders(project?: ProviderProject | null, partId?: string | null) {
   const research = project?.research.find((r) => r.part_id === partId);
   const used = new Set(research?.providers_used ?? []);
-  const demo = research?.mode === "demo" || used.has("prepared_demo") || !research;
+  const demo = research?.mode === "demo" || used.has("prepared_demo");
   const terminal = research?.status === "complete" || research?.status === "failed";
   const searching = !demo && research?.status === "running" && research.stage === "searching";
   const extracting = !demo && research?.status === "running" && research.stage === "databricks";
@@ -25,13 +25,13 @@ export function workflowProviders(project?: ProviderProject | null, partId?: str
         : project?.documents.some((d) => d.extraction_method === "pdf_text") ? "Extracted text from PDF"
         : "No parser run recorded",
     linkupUsed: !demo && used.has("linkup"),
-    searchStatus: demo ? "skipped" as const : used.has("linkup") ? "done" as const
+    searchStatus: demo || !research ? "skipped" as const : used.has("linkup") ? "done" as const
       : research?.status === "failed" ? "error" as const : searching ? "running" as const
         : terminal ? "skipped" as const : "idle" as const,
     searchSummary: demo ? "Supplier catalogue offers" : used.has("linkup") ? "Cited supplier pages returned"
       : research?.status === "failed" ? "Search did not complete" : searching ? "Searching public sources…"
         : terminal ? "No successful call recorded" : "Waiting for supplier search",
-    extractStatus: demo ? "skipped" as const : used.has("databricks_ai_extract") ? "done" as const
+    extractStatus: demo || !research ? "skipped" as const : used.has("databricks_ai_extract") ? "done" as const
       : extracting ? "running" as const : terminal ? "skipped" as const : "idle" as const,
     extractSummary: demo ? "Catalogue supplier claims" : used.has("databricks_ai_extract") ? "Supplier claims extracted"
       : extracting ? "Extracting source claims…" : terminal ? "Source snippets retained"

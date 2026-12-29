@@ -55,6 +55,11 @@ export interface ProductEvidence {
   note: string;
   source_url?: string | null;
 }
+export interface SupplierLead {
+  supplier_name: string;
+  source_url: string;
+  notes: string;
+}
 export interface ProductCandidate {
   candidate_id: string;
   part_id: string;
@@ -66,7 +71,7 @@ export interface ProductCandidate {
   lead_time_days?: number | null;
   summary: string;
   source_url?: string | null;
-  data_origin: "synthetic_demo" | "public_web";
+  data_origin: "synthetic_demo" | "public_web" | "buyer_provided";
   eligibility: "unverified";
   evidence: ProductEvidence[];
   retrieved_at?: string | null;
@@ -99,7 +104,7 @@ export interface ProductPackageItem {
   quantity: number;
   supplier_name: string;
   candidate_id: string;
-  data_origin: "synthetic_demo" | "public_web";
+  data_origin: "synthetic_demo" | "public_web" | "buyer_provided";
   requirements: ProductRequirement[];
   evidence_gaps: string[];
   rfq_text: string;
@@ -114,7 +119,7 @@ export interface ProductPackage {
   enquiry?: ProductEnquiry | null;
   approved_at?: string | null;
   approved_by?: string | null;
-  approval_scope: "simulation_only";
+  approval_scope: "simulation_only" | "draft_review";
   simulated_at?: string | null;
   receipt?: string | null;
   notice: string;

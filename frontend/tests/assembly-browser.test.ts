@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { packageParts } from "../src/studio/api.ts";
 import { buildAssemblyTree, indexAssembly } from "../src/studio/data/assembly.ts";
 
 const root = new URL("../../", import.meta.url);
@@ -32,7 +33,7 @@ test("fan group and individual blades target exact, distinct model occurrences",
   }
 });
 
-test("all 104 sourcing families reach the backend with map sites", () => {
+test("all 104 sourcing families keep the uploaded part and revision", () => {
   const cp = tree.find(item => item.assemblyId === "compressor")!;
   const stages = cp.children.find(item => item.name === "Rotor blades")!.children;
   assert.equal(stages.length, 9);
@@ -40,17 +41,15 @@ test("all 104 sourcing families reach the backend with map sites", () => {
   assert.ok(stages.every(item => item.componentId && item.children.every(leaf => leaf.componentId === item.componentId)));
   const turbine = tree.find(item => item.assemblyId === "turbine")!;
   assert.equal(turbine.children.find(item => item.name === "Rotor blades")!.children.length, 5);
-  const profile = JSON.parse(read("data/demo-products/turbofan.json").toString());
-  const sites = JSON.parse(read("frontend/src/studio/data/extra-sites.json").toString());
-  assert.equal(profile.parts.length, 104);
+  const parts = packageParts({ components: manifest.components,
+    requirements: JSON.parse(read("blueprint%20input/input-package/requirements.json").toString()).sets });
+  assert.equal(parts.length, 104);
   for (const component of manifest.components) {
-    const part = profile.parts.find((part: { part_id: string }) => part.part_id === component.componentId.toLowerCase());
+    const part = parts.find(p => p.part_id === component.componentId)!;
     assert.equal(part.part_number, component.partNumber);
-    assert.deepEqual(part.node_names, component.nodeIds);
+    assert.equal(part.quantity, component.assemblyQuantity);
+    assert.equal(part.requirements.find(r => r.key === "revision")?.value, component.revision);
     assert.ok([...index.values()].some(item => item.componentId === component.componentId));
-    const extra = profile.sample_offers.filter((offer: { part_id: string; candidate_id: string }) => offer.part_id === part.part_id && /-site-1[345]$/.test(offer.candidate_id));
-    assert.equal(extra.length, 3);
-    assert.ok(extra.every((offer: { candidate_id: string }) => sites[offer.candidate_id]));
   }
 });
 

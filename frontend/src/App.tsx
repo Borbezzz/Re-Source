@@ -166,9 +166,7 @@ export default function App() {
                 entry={
                   route.page === "project"
                     ? `project:${route.id}`
-                    : route.upload
-                      ? "upload"
-                      : "gallery"
+                    : "upload"
                 }
                 onProjectOpened={openedProject}
                 onDirtyChange={(dirty) => {

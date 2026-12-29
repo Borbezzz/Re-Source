@@ -72,8 +72,8 @@ export function ProductResearch({
           </p>
         </div>
       </div>
-      <div className="pf-spatial-stage">
-        <div className="pf-spatial-globe">
+      <div className={findings.length ? "pf-spatial-stage" : "pf-leads-only"}>
+        {findings.length > 0 && <div className="pf-spatial-globe">
           <Suspense
             fallback={
               <div className="pf-globe-loading" role="status">
@@ -88,16 +88,10 @@ export function ProductResearch({
               selected={active}
               onSelect={focusLocation}
               locationLabel="reported countries"
-              locationNote="Country markers are representative, not supplier addresses. Demo locations are illustrative; public leads need a source."
+              locationNote="Markers show reported countries. They do not identify supplying sites."
             />
           </Suspense>
-          {!findings.length ? (
-            <p className="pf-unmapped-note">
-              Locations will light up when sourced countries are available.
-              Every result stays in the list.
-            </p>
-          ) : null}
-        </div>
+        </div>}
         <aside
           className="pf-supplier-rail"
           aria-label="Supplier research results"
@@ -239,7 +233,7 @@ export function ProductResearch({
                 ? "You can choose completed results now. Prepare the package once the remaining research finishes."
                 : choices
                   ? `The package will include your ${choices} selected ${choices === 1 ? "part" : "parts"}, reviewed requirements and unresolved evidence.`
-                  : "A public lead or sample quote still needs supplier confirmation. Your selections will form a reviewable request for quotation."}
+                  : "Each lead needs supplier confirmation. Your selections will form a reviewable request for quotation."}
             </p>
           </div>
           <button
@@ -284,6 +278,7 @@ function Candidate({
   onSelect: () => void;
 }) {
   const sample = c.data_origin === "synthetic_demo";
+  const manual = c.data_origin === "buyer_provided";
   return (
     <article
       ref={cardRef}
@@ -300,7 +295,7 @@ function Candidate({
     >
       <div className="pf-candidate-heading">
         <h4>{c.supplier_name}</h4>
-        <span>{sample ? "Sample quote" : "Public supplier lead"}</span>
+        <span>{sample ? "Sample quote" : manual ? "Added by buyer" : "Public supplier lead"}</span>
       </div>
       <p className="pf-candidate-preview">
         {c.summary.length > 150

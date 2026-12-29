@@ -1,7 +1,8 @@
 import { motion, AnimatePresence } from "motion/react";
 import { Check, X } from "lucide-react";
 import type { DesignPackage, StepId } from "../data/package.ts";
-import type { ProductProject } from "../../product-flow/types.ts";
+import { useMemo } from "react";
+import { packageParts } from "../api.ts";
 
 export interface StepState {
   status: "pending" | "running" | "done" | "error";
@@ -20,7 +21,6 @@ const LABELS: Record<StepId, string> = {
 export function Processing({
   steps,
   pkg,
-  project,
   error,
   busy,
   onConfirm,
@@ -29,14 +29,14 @@ export function Processing({
 }: {
   steps: Record<StepId, StepState>;
   pkg: DesignPackage | null;
-  project: ProductProject | null;
   error: string | null;
   busy: boolean;
   onConfirm: () => void;
   onRetry: () => void;
   solid: number;
 }) {
-  const ready = pkg && project && steps.scene.status === "done";
+  const ready = pkg && steps.scene.status === "done";
+  const parts = useMemo(() => pkg ? packageParts(pkg) : [], [pkg]);
   const done = Object.values(steps).filter((s) => s.status === "done").length;
   return (
     <div className="rs-ui-layer">
@@ -55,9 +55,7 @@ export function Processing({
           </div>
         </div>
         {ready ? (
-          <details className="rs-small">
-            <summary style={{ cursor: "pointer" }}>All 6 processing steps complete · checksums verified</summary>
-          </details>
+          <p className="rs-small">{pkg.files.length} file checksums verified · {pkg.geometry.meshOccurrences.toLocaleString()} meshes</p>
         ) : null}
         <ol className="rs-steps" hidden={!!ready}>
           {(Object.keys(LABELS) as StepId[]).map((id) => {
@@ -96,12 +94,17 @@ export function Processing({
                 <dt>Assembly</dt>
                 <dd>{pkg.displayName}</dd>
                 <dt>Package</dt>
-                <dd className="rs-mono">{pkg.packageId} · v{pkg.packageVersion}</dd>
+                <dd className="rs-mono">{pkg.packageId}{pkg.packageVersion && ` · v${pkg.packageVersion}`}</dd>
               </dl>
               {pkg.components.length > 0 ? <details className="rs-small rs-package-parts">
-                <summary>{pkg.components.length} sourcing families across the assembly</summary>
-                <ul>{pkg.components.map(c => <li key={c.componentId}>{c.name} · {c.assemblyQuantity} in assembly</li>)}</ul>
+                <summary>{pkg.components.length} {pkg.components.length === 1 ? "part family" : "part families"} in the assembly</summary>
+                <ul>{parts.map(part => <li key={part.part_id}>
+                  <details><summary>{part.name} · {part.part_number} × {part.quantity}</summary>
+                  {part.requirements.map(r => <p key={r.key}>{r.label} · {r.value}</p>)}</details>
+                </li>)}</ul>
               </details> : null}
+              <p className="rs-small">Review the listed requirements before confirming. The manifest and requirements will be saved to your case. The 3D model stays in this tab.</p>
+              {pkg.dataMode.includes("demo") && <p className="rs-small">This package declares sample data. Its part numbers may be fictional.</p>}
               <button type="button" className="rs-btn rs-btn-grad" onClick={onConfirm} disabled={busy}>
                 {busy ? "Confirming…" : "Confirm and open assembly"}
               </button>

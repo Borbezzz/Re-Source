@@ -1053,11 +1053,14 @@
 .pf-floating-candidate > button.secondary:last-child {
   padding: 8px 12px;
 }
-.pf-spatial-globe .pf-unmapped-note {
-  max-width: 55ch;
-  font-size: 12px;
-  padding: 0 24px;
-  margin: 0;
+.pf-leads-only .pf-supplier-rail {
+  max-height: none;
+  overflow: visible;
+  padding: 18px 0 0;
+}
+.pf-leads-only .pf-candidates {
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  align-items: start;
 }
 .pf-spatial-activity {
   margin: 24px 0 0;
@@ -1108,9 +1111,6 @@
   }
   .pf-floating-candidate {
     padding: 20px;
-  }
-  .pf-spatial-globe .pf-unmapped-note {
-    padding: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

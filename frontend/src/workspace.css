@@ -227,3 +227,13 @@
     flex-direction: column;
   }
 }
+
+.supplier-source { display: grid; gap: 14px; margin-block: 14px; }
+.supplier-source label { display: grid; gap: 6px; font-size: 14px; font-weight: 500; }
+.supplier-source :is(input,textarea) {
+  display: block; min-width: 0; width: 100%; padding: 10px 12px;
+  background: rgba(130,130,140,.08); color: inherit; border: 1px solid rgba(145,145,160,.45);
+  font: inherit; border-radius: 8px; resize: vertical;
+}
+.supplier-source [role=alert] { color: #ff887d; font-size: 14px; }
+.supplier-source button { justify-self: start; }

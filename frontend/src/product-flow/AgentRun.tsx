@@ -41,6 +41,7 @@ export function AgentLaunch({
   const [mode, setMode] = useState<"demo" | "live">(
     project.demo_id ? "demo" : "live",
   );
+  const needsSearch = mode === "live" && project.capabilities.supplier_discovery !== "linkup_configured";
   return (
     <section
       id="investigation-agent"
@@ -75,7 +76,9 @@ export function AgentLaunch({
         <p className="pf-agent-scope">
           {mode === "demo"
             ? "One start authorizes routine RFQs and sample replies in the simulated demo mailbox. No real emails are sent."
-            : "The agent can research public sources and draft RFQs. It pauses before sending because no verified external recipient is connected."}
+            : needsSearch
+              ? "Automatic research needs Linkup. Review your parts manually and add a supplier page to draft an RFQ."
+              : "The agent can research public sources and draft RFQs. It pauses before sending because no verified external recipient is connected."}
         </p>
         {!project.parts.length &&
         !project.documents.some((document) => document.kind !== "model") ? (
@@ -94,6 +97,7 @@ export function AgentLaunch({
           className="primary"
           disabled={
             !!busy ||
+            needsSearch ||
             dirty ||
             (!project.parts.length &&
               !project.documents.some((document) => document.kind !== "model"))

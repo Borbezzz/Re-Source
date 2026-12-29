@@ -7,7 +7,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  ArrowLeft,
   ArrowRight,
   Check,
   ChevronDown,
@@ -15,23 +14,23 @@ import {
   FilePlus2,
   Plus,
   Trash2,
-  Upload,
   X,
 } from "lucide-react";
 import { sourceUrl } from "../api/guards.ts";
 import { productApi } from "./client.ts";
-import type { DemoProduct, ProductPart, ProductProject } from "./types.ts";
+import type { ProductPart, ProductProject } from "./types.ts";
+import { SupplierSource } from "./SupplierSource.tsx";
 import { AgentLaunch, AgentRun } from "./AgentRun.tsx";
 import { ProductResearch } from "./ProductResearch.tsx";
 import "./product-flow.css";
 const AssemblyScene = lazy(() => import("./AssemblyScene.tsx"));
-export type ProductEntry = "gallery" | "upload" | `project:${string}`;
+export type ProductEntry = "upload" | `project:${string}`;
 type Step = "agent" | "sources" | "assembly" | "research" | "approval";
 export type ProjectAction = (
   label: string,
   work: () => Promise<ProductProject>,
   next?: Step,
-) => Promise<void>;
+) => Promise<boolean>;
 const agentWorking = (project: ProductProject) =>
   project.agent?.status === "queued" || project.agent?.status === "running";
 const pending = (project: ProductProject) =>
@@ -68,8 +67,6 @@ export function ProductFlow({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [project, setProject] = useState<ProductProject | null>(null);
-  const [demos, setDemos] = useState<DemoProduct[]>([]);
-  const [screen, setScreen] = useState(entry);
   const [openSections, setOpenSections] = useState<Record<Step, boolean>>({
     agent: false,
     sources: true,
@@ -158,29 +155,22 @@ export function ProductFlow({
   useEffect(() => {
     const id = entry.startsWith("project:") ? entry.slice(8) : null;
     // Creation updates the shared URL without restarting this same workspace.
-    if (id && currentProject.current?.project_id === id) {
+    if (!id || currentProject.current?.project_id === id) {
       setLoading(false);
       return;
     }
     const controller = new AbortController();
     setLoading(true);
     setError("");
-    const request = id
-      ? productApi.project(id, controller.signal).then((value) => {
-          if (controller.signal.aborted) return;
-          currentProject.current = value;
-          setProject(value);
-          setSelected(value.research.map((job) => job.part_id));
-          setSourceDirty(false);
-          reveal(resumeAt(value));
-        })
-      : productApi.demos(controller.signal).then((value) => {
-          if (!controller.signal.aborted) {
-            setDemos(value);
-            setScreen(entry);
-          }
-        });
-    void request
+    void productApi.project(id, controller.signal)
+      .then((value) => {
+        if (controller.signal.aborted) return;
+        currentProject.current = value;
+        setProject(value);
+        setSelected(value.research.map((job) => job.part_id));
+        setSourceDirty(false);
+        reveal(resumeAt(value));
+      })
       .catch((error) => {
         if (!controller.signal.aborted) setError(errorText(error));
       })
@@ -227,23 +217,25 @@ export function ProductFlow({
     };
   }, [project?.project_id, active]);
   const act: ProjectAction = async (label, work, next) => {
-    if (actionLock.current) return;
+    if (actionLock.current) return false;
     if (next === "agent" && sourceDirty) {
       setError("Save your source edits before starting or resuming the agent.");
       reveal("sources");
-      return;
+      return false;
     }
     actionLock.current = true;
     setBusy(label);
     setError("");
     try {
       const value = await work();
-      if (!mounted.current) return;
+      if (!mounted.current) return false;
       accept(value);
       if (next === "agent") setManualMode(false);
       if (next) reveal(next);
+      return true;
     } catch (error) {
       if (mounted.current) setError(errorText(error));
+      return false;
     } finally {
       if (mounted.current) setBusy("");
       actionLock.current = false;
@@ -253,14 +245,14 @@ export function ProductFlow({
     if (project && agentWorking(project)) {
       setError("Pause the sourcing agent before making manual changes.");
       reveal("agent");
-      return;
+      return false;
     }
     if (sourceDirty) {
       setError(
         "Save and confirm your source edits before continuing this investigation.",
       );
       reveal("sources");
-      return;
+      return false;
     }
     return act(label, work, next);
   };
@@ -310,11 +302,9 @@ export function ProductFlow({
             <div className="pf-entry-heading">
               <h1>New investigation</h1>
               <p>
-                Add your design documents, or start with a prepared demo
-                package.
+                Name your product to start with a specification or parts list.
               </p>
             </div>
-            {screen === "upload" ? (
               <form
                 className="pf-create"
                 onSubmit={(event) => {
@@ -322,7 +312,7 @@ export function ProductFlow({
                   void act(
                     "Creating investigation…",
                     () =>
-                      productApi.create({ name: name.trim() || "New product" }),
+                      productApi.create({ name: name.trim() }),
                     "sources",
                   );
                 }}
@@ -333,6 +323,7 @@ export function ProductFlow({
                     value={name}
                     onChange={(event) => setName(event.target.value)}
                     placeholder="For example, a desk lamp"
+                    required pattern=".*\S.*"
                     maxLength={160}
                   />
                 </label>
@@ -343,73 +334,8 @@ export function ProductFlow({
                 <button className="primary" disabled={!!busy}>
                   Continue with your product <ArrowRight size={16} />
                 </button>
-                <button
-                  type="button"
-                  className="text-button"
-                  onClick={() => setScreen("gallery")}
-                >
-                  <ArrowLeft size={15} /> Choose a prepared demo instead
-                </button>
+                <a className="text-button" href="#home">Open an assembly package in Studio</a>
               </form>
-            ) : (
-              <>
-                <div className="pf-upload-choice">
-                  <div>
-                    <h2>Use your own design package</h2>
-                    <p>
-                      Start with a drawing, specification or bill of materials.
-                    </p>
-                  </div>
-                  <button
-                    className="primary"
-                    onClick={() => setScreen("upload")}
-                  >
-                    <Upload size={17} /> Add your documents
-                  </button>
-                </div>
-                <div className="pf-demo-heading">
-                  <h2>Or explore a prepared demo</h2>
-                  <p>
-                    Sample documents and a matching 3D model, ready for the same
-                    sourcing workflow.
-                  </p>
-                </div>
-                <div className="pf-demo-list">
-                  {demos.map((demo) => (
-                    <button
-                      key={demo.demo_id}
-                      className="pf-demo-choice"
-                      disabled={!!busy}
-                      onClick={() =>
-                        void act(
-                          "Opening demo investigation…",
-                          () => productApi.create({ demo_id: demo.demo_id }),
-                          "agent",
-                        )
-                      }
-                    >
-                      <span>
-                        <strong>{demo.name}</strong>
-                        <span>{demo.description}</span>
-                      </span>
-                      <span className="pf-demo-meta">
-                        {demo.part_count} parts <ArrowRight size={22} />
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                {!demos.length ? (
-                  <p>
-                    No prepared packages are available. You can still start with
-                    your own documents.
-                  </p>
-                ) : null}
-                <p className="pf-footnote">
-                  Demo models are prepared in advance. Sample offers and
-                  simulated purchasing remain labelled.
-                </p>
-              </>
-            )}
           </>
         ) : (
           <>
@@ -439,7 +365,7 @@ export function ProductFlow({
                     : active
                       ? "Research in progress"
                       : project.package
-                        ? "Ready for review"
+                        ? project.package.status === "approved" ? "RFQ reviewed" : "Ready for review"
                         : researched
                           ? "Choose suppliers"
                           : confirmed
@@ -1066,6 +992,7 @@ function Assembly({
     project.parts.length > 0 &&
     project.parts.every((p) => p.status === "confirmed");
   const hasModel = Boolean(project.model.asset_url);
+  const manual = researchMode === "live" && project.capabilities.supplier_discovery !== "linkup_configured";
   return (
     <section className="pf-assembly">
       <div className="pf-assembly-view">
@@ -1314,9 +1241,10 @@ function Assembly({
           <p>
             {researchMode === "demo"
               ? "Use labelled sample quotes to explore the workflow."
+              : manual ? "Automatic search needs Linkup. Select one part to add a supplier page."
               : "Search public supplier sources. Prices and conformance still need confirmation."}
           </p>
-          <button
+          {!manual && <button
             className="primary"
             disabled={
               !!busy || !selected.length || !confirmed || pending(project)
@@ -1335,7 +1263,18 @@ function Assembly({
             }
           >
             Research selected parts <ArrowRight size={16} />
-          </button>
+          </button>}
+          {researchMode === "live" && confirmed ? (
+            <div className="pf-source-entry">
+              {selected.length === 1 ? (
+                <details open={manual || undefined}>
+                  <summary>Add a source for {project.parts.find(p => p.part_id === selected[0])?.name}</summary>
+                  <SupplierSource key={selected[0]} busy={!!busy || pending(project)}
+                    onAdd={lead => onAction("Saving supplier source…", () => productApi.addLead(project, selected[0], lead), "research")} />
+                </details>
+              ) : null}
+            </div>
+          ) : null}
           {!confirmed ? (
             <p>Review and confirm your parts above first.</p>
           ) : null}
@@ -1361,6 +1300,7 @@ function Approval({
 }) {
   const [ack, setAck] = useState(false);
   const packet = project.package;
+  const demo = packet?.items.every(item => item.data_origin === "synthetic_demo");
   useEffect(() => setAck(false), [packet?.package_id, packet?.input_version]);
   const content = packet
     ? `${project.name} — sourcing package\n\n${packet.notice}\n\n${packet.items.map((item) => `${item.part_name} · ${item.quantity} ${item.quantity === 1 ? "unit" : "units"}\n${item.supplier_name}${item.data_origin === "synthetic_demo" ? " (sample quote)" : ""}\n\n${item.rfq_text}\n\nEvidence gaps:\n${item.evidence_gaps.map((g) => `- ${g}`).join("\n")}`).join("\n\n---\n\n")}`
@@ -1442,7 +1382,7 @@ function Approval({
                   onChange={(e) => setAck(e.target.checked)}
                 />{" "}
                 I reviewed the package and understand the unresolved evidence
-                and sample information.
+                and the need to verify each supplier before sending.
               </label>
               <button
                 className="primary"
@@ -1460,7 +1400,10 @@ function Approval({
               </button>
             </>
           ) : null}
-          {packet.status === "approved" ? (
+          {packet.status === "approved" && !demo ? (
+            <p role="status">Review recorded. Download the RFQ to send it through your own mailbox. No enquiry has been sent.</p>
+          ) : null}
+          {packet.status === "approved" && demo ? (
             <div className="pf-simulation" tabIndex={-1}>
               <h3>Approval recorded.</h3>
               <p>

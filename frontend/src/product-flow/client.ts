@@ -4,6 +4,7 @@ import type {
   ProductProject,
   ProductProjectSummary,
   ProductEnquiry,
+  SupplierLead,
 } from "./types.ts";
 export function createProductApi(
   base = "/api/v1/products",
@@ -93,6 +94,10 @@ export function createProductApi(
       json<ProductProject>(`${path(id)}/model`, { origin, document_id }),
     investigate: (id: string, part_ids: string[], mode?: "demo" | "live") =>
       json<ProductProject>(`${path(id)}/investigations`, { part_ids, mode }),
+    addLead: (project: ProductProject, part_id: string, lead: SupplierLead) =>
+      json<ProductProject>(`${path(project.project_id)}/leads`, {
+        ...lead, part_id, expected_input_version: project.input_version,
+      }),
     select: (id: string, part_id: string, candidate_id: string) =>
       json<ProductProject>(
         `${path(id)}/selections`,

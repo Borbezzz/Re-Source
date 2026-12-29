@@ -204,7 +204,6 @@ html[data-rs-flow-resizing] .rs-studio { transition: none; }
 .fl-out-sub { font: 400 12px/1.5 var(--rs-sans); color: var(--rs-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
 .fl-out-meta { display: grid; justify-items: end; gap: 2px; }
 .fl-out-meta .fl-insp-status { margin: 0; }
-.fl-sim.is-inline { position: static; border: 0; background: none; padding: 0; }
 .fl-io { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .fl-io span { font: 400 12px/1.5 var(--rs-sans); color: var(--rs-text-2); }
 .fl-io b { color: var(--rs-text); font-weight: 600; margin-right: 4px; }
@@ -582,19 +581,6 @@ html[data-rs-flow-resizing] .rs-studio { transition: none; }
   box-shadow: 0 6px 20px -6px rgba(251, 191, 36, 0.8);
 }
 @keyframes fl-bob { 50% { transform: translateY(-3px); } }
-.fl-sim {
-  position: absolute;
-  left: 34px;
-  top: -6px;
-  z-index: 4;
-  font: 600 9px var(--rs-mono);
-  letter-spacing: 0.08em;
-  padding: 2px 5px;
-  border-radius: 4px;
-  color: var(--rs-text-2);
-  background: #1b1b22;
-  border: 1px solid var(--rs-line-2);
-}
 .fl-title {
   margin-top: 10px;
   font-size: 13.5px;
@@ -875,4 +861,9 @@ html[data-rs-flow-resizing] .rs-studio { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .fl-pane *, .fl-mini, .fl-mini * { animation: none !important; transition: none !important; }
   html[data-rs-flow] .rs-studio { transition: none; }
+}
+
+@media (max-width: 480px) {
+  .fl-mini { width: calc(100vw - 32px); justify-content: space-between; gap: 6px; }
+  .fl-mini-track, .fl-mini-open kbd { display: none; }
 }

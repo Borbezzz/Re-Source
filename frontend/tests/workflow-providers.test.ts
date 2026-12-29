@@ -66,5 +66,7 @@ test("another part's completed investigation cannot supply provenance for this p
   const p = workflowProviders(project({ mode: "live", providers_used: ["linkup", "databricks_ai_extract"] }), "other-part");
   assert.equal(p.linkupUsed, false);
   assert.equal(p.extractStatus, "skipped");
+  assert.equal(p.demo, false);
+  assert.doesNotMatch(p.searchSummary, /catalogue/i);
   assert.equal(workflowProviders().storage, "Storage not reported");
 });

@@ -46,34 +46,11 @@ export interface EngineCanvasProps {
   wide?: boolean;
 }
 
-// Engine axis is X: fan/intake at -X, exhaust at +X. World X is centred.
-const BOUNDS = { min: -4.03, max: 5.1 };
-const CENTER_X = (BOUNDS.min + BOUNDS.max) / 2;
-const WMIN = BOUNDS.min - CENTER_X;
-const WLEN = BOUNDS.max - BOUNDS.min;
-const LIP_X = -2.85; // world X: casing ahead of this stays whole (intake lip + fan silhouette)
+// Work in normalized display units so a CAD export in mm and a model in m both fit the viewport.
+const WLEN = 9;
+const WMIN = -WLEN / 2;
 const VIEW_DIR = new THREE.Vector3(-0.55, 0.22, 1).normalize();
-const EXPLODE: Record<string, [number, number, number]> = {
-  fan: [-1.9, 0, 0],
-  compressor: [-0.85, 0, 0],
-  combustor: [0.15, 0, 0],
-  turbine: [1.05, 0, 0],
-  nozzle: [2.2, 0, 0],
-  shaft: [0, 0, 0],
-  casing: [0, 6.5, 0],
-};
-/** Per-part inspection framing: view direction, fit factor and minimum radius. */
-const FOCUS: Record<string, { dir: THREE.Vector3; k: number; minR: number; axis?: number }> = {
-  "RS-TF-FAN-BLADE": { dir: new THREE.Vector3(-1, 0.3, 0.62).normalize(), k: 2.15, minR: 1.15, axis: 0.45 },
-  "RS-TF-FUEL-INJECTOR": { dir: new THREE.Vector3(-0.35, 0.4, 1).normalize(), k: 2.6, minR: 0.5 },
-  "RS-TF-CORE-NOZZLE": { dir: new THREE.Vector3(0.75, 0.3, 1).normalize(), k: 1.55, minR: 1.2 },
-};
-/** Assemblies kept (opaque, subdued) around a selected part; the rest hides. */
-const CONTEXT: Record<string, string[]> = {
-  "RS-TF-FAN-BLADE": ["fan"],
-  "RS-TF-FUEL-INJECTOR": ["combustor"],
-  "RS-TF-CORE-NOZZLE": ["nozzle", "turbine"],
-};
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const THERMAL_STOPS = ["#38BDF8", "#8B5CF6", "#EC4899", "#FB923C"].map((c) => new THREE.Color(c)); // linear RGB
 const THERMAL_GLSL = /* glsl */ `
@@ -160,7 +137,7 @@ interface Prepared {
   scanInstances: ScanLines;
   transformVersion: number;
   meshes: THREE.Mesh[];
-  groups: Map<string, { node: THREE.Object3D; home: THREE.Vector3 }>;
+  groups: Map<string, { node: THREE.Object3D; home: THREE.Vector3; offset: THREE.Vector3 }>;
   compNodes: Map<string, THREE.Object3D[]>;
   compHome: Map<string, THREE.Vector3[]>;
   byStable: Map<string, THREE.Object3D>;
@@ -201,11 +178,18 @@ function usePrepared(url: string, components: PackageComponent[]): Prepared {
   const gltf = useGLTF(url);
   const prepared = useMemo(() => {
     const root = gltf.scene.clone(true) as THREE.Group;
-    root.position.x = -CENTER_X;
+    const bounds = boundsOf([root]);
+    const size = bounds.getSize(new THREE.Vector3());
+    const extent = Math.max(size.x, size.y, size.z);
+    if (!Number.isFinite(extent) || extent <= 0) throw new Error("The assembly contains no visible geometry.");
+    const scale = WLEN / extent;
+    root.scale.multiplyScalar(scale);
+    root.position.sub(bounds.getCenter(new THREE.Vector3())).multiplyScalar(scale);
+    root.updateMatrixWorld(true);
     const clip = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 99);
-    // Cutaway (explore): clip only where z > 0 AND x > LIP_X (clipIntersection).
+    // Retain a small leading section to orient the viewer during cutaway.
     const cutZ = new THREE.Plane(new THREE.Vector3(0, 0, -1), -0.02);
-    const cutX = new THREE.Plane(new THREE.Vector3(-1, 0, 0), LIP_X);
+    const cutX = new THREE.Plane(new THREE.Vector3(-1, 0, 0), -size.x * scale * 0.31);
     const casingPlanes = { scan: [clip], cut: [cutZ, cutX] };
     const common = { clippingPlanes: [clip] };
     const shell = { clippingPlanes: casingPlanes.cut, clipIntersection: true, side: THREE.DoubleSide };
@@ -227,13 +211,19 @@ function usePrepared(url: string, components: PackageComponent[]): Prepared {
     const context = new THREE.MeshStandardMaterial({ color: "#33363a", metalness: 0.35, roughness: 0.78, envMapIntensity: 0.25 });
     const scanMat = makeScanMaterial();
     const meshes: THREE.Mesh[] = [];
-    const groups = new Map<string, { node: THREE.Object3D; home: THREE.Vector3 }>();
+    const groups = new Map<string, { node: THREE.Object3D; home: THREE.Vector3; offset: THREE.Vector3 }>();
     const compNodes = new Map<string, THREE.Object3D[]>();
     const byStable = new Map<string, THREE.Object3D>();
     const nodeHome = new Map<string, THREE.Vector3>();
     root.traverse((o) => {
       if (o.userData?.stableId) { byStable.set(o.userData.stableId, o); nodeHome.set(o.userData.stableId, o.position.clone()); }
-      if (o.userData?.assemblyId && String(o.userData?.stableId ?? "").includes(".group.")) groups.set(o.userData.assemblyId, { node: o, home: o.position.clone() });
+      if (o.userData?.assemblyId && o.userData?.stableId) {
+        const direction = boundsOf([o]).getCenter(new THREE.Vector3());
+        if (direction.length() < 0.4 || o.userData.assemblyId === "casing") direction.set(0, 6, 0);
+        else direction.multiplyScalar(0.65);
+        const inverse = new THREE.Matrix3().setFromMatrix4(o.parent?.matrixWorld ?? new THREE.Matrix4()).invert();
+        groups.set(o.userData.assemblyId, { node: o, home: o.position.clone(), offset: direction.applyMatrix3(inverse) });
+      }
       const mesh = o as THREE.Mesh;
       if (mesh.isMesh) {
         const g = groupOf(mesh);
@@ -246,6 +236,17 @@ function usePrepared(url: string, components: PackageComponent[]): Prepared {
         meshes.push(mesh);
       }
     });
+    if (!groups.size) {
+      // Simpler GLBs may expose only stable mesh IDs rather than assembly groups.
+      const pieces = meshes.filter(m => m.userData.stableId);
+      pieces.forEach((node, i) => {
+        const direction = boundsOf([node]).getCenter(new THREE.Vector3());
+        if (direction.length() < 0.1) direction.set(Math.cos(i), Math.sin(i), 0);
+        const offset = direction.normalize().multiplyScalar(2);
+        if (node.parent) offset.applyMatrix3(new THREE.Matrix3().setFromMatrix4(node.parent.matrixWorld).invert());
+        groups.set(node.userData.stableId, { node, home: node.position.clone(), offset });
+      });
+    }
     const compHome = new Map<string, THREE.Vector3[]>();
     root.updateMatrixWorld(true);
     const instances = new AssemblyInstances(meshes);
@@ -299,7 +300,9 @@ function Engine(props: EngineCanvasProps & { prepared: Prepared }) {
     const radial = new THREE.Vector3(0, c.y, c.z);
     if (radial.lengthSq() < 0.01) radial.set(0, 1, 0);
     radial.normalize().multiplyScalar(2.6);
-    radial.x += selected?.includes("NOZZLE") ? 2.4 : -0.4;
+    radial.x += c.x > 0 ? 0.4 : -0.4;
+    const parent = movingNodes[0]?.parent;
+    if (parent) radial.applyMatrix3(new THREE.Matrix3().setFromMatrix4(parent.matrixWorld).invert());
     return radial;
   }, [p, movingNodes, selected]);
   useEffect(() => {
@@ -330,7 +333,7 @@ function Engine(props: EngineCanvasProps & { prepared: Prepared }) {
 
   // Selection: metal + thermal rim; isolate keeps nearby context opaque and hides the rest.
   useEffect(() => {
-    const keep = inspection ? [inspection.assemblyId] : selected ? (CONTEXT[selected] ?? []) : [];
+    const keep = inspection ? [inspection.assemblyId] : [];
     const chosen = meshSet(inspectionNodes(p, inspection, selected));
     const preview = hovered ? meshSet(inspectionNodes(p, hovered, null)) : new Set();
     for (const m of p.meshes) {
@@ -354,7 +357,7 @@ function Engine(props: EngineCanvasProps & { prepared: Prepared }) {
     const dt = Math.min(delta, 0.05);
     let moving = false;
     const damp = (value: number, target: number, speed: number) => {
-      if (Math.abs(value - target) < 0.001) return target;
+      if (Math.abs(value - target) < 0.001 || (mode === "scan" && reducedMotion())) return target;
       moving = true;
       return THREE.MathUtils.damp(value, target, speed, dt);
     };
@@ -373,9 +376,8 @@ function Engine(props: EngineCanvasProps & { prepared: Prepared }) {
     explodeT.current = damp(previousExplode, exploded ? 1 : 0, 4);
     const e = explodeT.current;
     let transformsChanged = e !== previousExplode;
-    if (transformsChanged) for (const [gid, { node, home }] of p.groups) {
-      const off = EXPLODE[gid] ?? [0, 0, 0];
-      node.position.set(home.x + off[0] * e, home.y + off[1] * e, home.z + off[2] * e);
+    if (transformsChanged) for (const { node, home, offset } of p.groups.values()) {
+      node.position.copy(home).addScaledVector(offset, e);
     }
 
     if (selected) {
@@ -501,27 +503,24 @@ function Rig({ prepared, selected, inspection, mode, resetKey, rightInset = 0, l
     const cc = ref.current;
     if (!cc) return;
     const v = THREE.MathUtils.degToRad(cam.fov / 2);
-    const usableAspect = (size.width - inset) / size.height;
+    const usableAspect = Math.max(size.width - inset, size.width * 0.25) / size.height;
     const h = Math.atan(Math.tan(v) * usableAspect);
     const fit = (center: THREE.Vector3, radius: number, k: number, dir = VIEW_DIR) => {
       const dist = (radius / Math.sin(Math.min(v, h))) * k;
       const eye = center.clone().addScaledVector(dir, dist);
-      void cc.setLookAt(eye.x, eye.y, eye.z, center.x, center.y, center.z, true);
+      void cc.setLookAt(eye.x, eye.y, eye.z, center.x, center.y, center.z, !reducedMotion());
     };
     if ((selected || inspection) && mode === "explore" && !wide) {
       prepared.root.updateMatrixWorld(true);
       const sphere = boundsOf(inspectionNodes(prepared, inspection, selected)).getBoundingSphere(new THREE.Sphere());
-      // Each part is framed from a view that shows its form, with nearby context.
-      const f = FOCUS[selected ?? ""] ?? { dir: VIEW_DIR, k: 1.6, minR: 0.6 };
-      const c = sphere.center.clone();
-      if (f.axis != null) c.set(c.x, c.y * f.axis, c.z * f.axis); // pull toward the engine axis for disc context
-      fit(c, Math.max(sphere.radius, f.minR), f.k, f.dir);
+      const direction = sphere.center.clone().normalize().lerp(VIEW_DIR, 0.65).normalize();
+      fit(sphere.center, Math.max(sphere.radius, 0.5), 1.65, direction);
     } else if (exploded) {
       // Frame the destination bounds before the animation, including the lifted housing.
       prepared.root.updateMatrixWorld(true);
       const box = boundsOf([prepared.root]);
-      for (const [id, { node, home }] of prepared.groups) {
-        const target = home.clone().add(new THREE.Vector3(...(EXPLODE[id] ?? [0, 0, 0])));
+      for (const { node, home, offset } of prepared.groups.values()) {
+        const target = home.clone().add(offset);
         const delta = target.sub(node.position).applyMatrix3(new THREE.Matrix3().setFromMatrix4(node.parent!.matrixWorld));
         box.union(boundsOf([node]).translate(delta));
       }
@@ -534,14 +533,14 @@ function Rig({ prepared, selected, inspection, mode, resetKey, rightInset = 0, l
         distance = Math.max(distance, corner.dot(VIEW_DIR) + Math.max(Math.abs(corner.dot(right)) / Math.tan(h), Math.abs(corner.dot(up)) / Math.tan(v)));
       }
       const eye = center.clone().addScaledVector(VIEW_DIR, distance * 1.12);
-      void cc.setLookAt(eye.x, eye.y, eye.z, center.x, center.y, center.z, true);
+      void cc.setLookAt(eye.x, eye.y, eye.z, center.x, center.y, center.z, !reducedMotion());
     } else {
-      // Whole assembly fills ~85% of the unobstructed width (long axis dominates).
-      const halfLen = WLEN / 2;
-      const dist = (halfLen / Math.tan(h)) * 1.18 + 2.2;
-      const center = new THREE.Vector3(wide && selected ? -0.6 : 0.15, -0.05, 0);
+      const box = boundsOf([prepared.root]);
+      const size = box.getSize(new THREE.Vector3());
+      const dist = Math.max(size.x / Math.tan(h), size.y / Math.tan(v)) * 0.58 + size.z / 2;
+      const center = box.getCenter(new THREE.Vector3());
       const eye = center.clone().addScaledVector(VIEW_DIR, narrow ? dist * 1.15 : dist);
-      void cc.setLookAt(eye.x, eye.y, eye.z, center.x, center.y, center.z, true);
+      void cc.setLookAt(eye.x, eye.y, eye.z, center.x, center.y, center.z, !reducedMotion());
     }
   }, [selected, inspection, mode, resetKey, prepared, size.width, size.height, inset, wide, cam, narrow, exploded]); // eslint-disable-line react-hooks/exhaustive-deps
   useFrame((_, dt) => {
@@ -550,7 +549,7 @@ function Rig({ prepared, selected, inspection, mode, resetKey, rightInset = 0, l
       invalidate();
     }
   });
-  return <CameraControls ref={ref} makeDefault minDistance={1.5} maxDistance={30} smoothTime={0.35} draggingSmoothTime={0.12} enabled={mode === "explore"} />;
+  return <CameraControls ref={ref} makeDefault minDistance={1.5} maxDistance={100} smoothTime={0.35} draggingSmoothTime={0.12} enabled={mode === "explore"} />;
 }
 
 function SceneContents(props: EngineCanvasProps) {

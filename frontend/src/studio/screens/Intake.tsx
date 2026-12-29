@@ -25,7 +25,7 @@ export function Intake({ onFiles, error }: { onFiles: (files: File[]) => void; e
           <h1 className="rs-h1">
             Start with your <span className="rs-grad-text">design files.</span>
           </h1>
-          <p className="rs-lede">Add an assembly and its supporting documents.</p>
+          <p className="rs-lede">Inspect a 3D assembly, research suppliers and draft a request for quotation.</p>
         </motion.div>
 
         <motion.div
@@ -49,7 +49,7 @@ export function Intake({ onFiles, error }: { onFiles: (files: File[]) => void; e
           </span>
           <span className="rs-drop-copy">
             <strong>Add design package</strong>
-            <span>CAD assembly or prepared model, parts list and specifications</span>
+            <span>ZIP or folder with a manifest, a self-contained GLB and requirements.json</span>
           </span>
           <button type="button" className="rs-btn rs-btn-solid" onClick={() => fileRef.current?.click()}>
             Choose files
@@ -75,7 +75,7 @@ export function Intake({ onFiles, error }: { onFiles: (files: File[]) => void; e
         <motion.p className="rs-intake-help" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3, duration: 0.6 }}>
           Drop files here, or choose a <button type="button" onClick={() => folderRef.current?.click()}>folder</button>.
           <br />
-          Your documents stay together as one assembly. We only ask about missing essentials.
+          Have a PDF, parts list or text specification? <a href="#new/upload">Start with a specification</a>.
         </motion.p>
 
         {error ? (
